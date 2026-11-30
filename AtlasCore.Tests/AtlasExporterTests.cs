@@ -48,7 +48,7 @@ public sealed class AtlasExporterTests
     public void Compose_AppliesSlotOffsetWithinCell()
     {
         var grid = new AtlasGrid(1, 1, 3, 3);
-        grid.Slots[0].OffsetX = 1.0 / 3.0;
+        grid.Slots[0].OffsetX = 1.0 / 6.0;
         var image = new TexturePixelBuffer(1, 1, [80, 90, 100, 255]);
         var images = new Dictionary<int, TexturePixelBuffer> { [0] = image };
 

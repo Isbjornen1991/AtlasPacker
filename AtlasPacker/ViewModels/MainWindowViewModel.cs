@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.IO;
+using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AtlasCore;
@@ -18,6 +19,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int atlasHeight = 1024;
     private double globalScalePercent = 100;
     private int? selectedSlotIndex;
+    private readonly HashSet<int> selectedSlotIndexes = [];
+    private string enginePreset = "Custom";
+    private string channelMode = "Multiple channels";
     private string? selectedAssetId;
     private IReadOnlyList<string> selectedAssetIds = [];
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
@@ -146,6 +150,114 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public bool IsSlotSelected => SelectedSlot is not null;
 
+    public string EnginePreset
+    {
+        get => enginePreset;
+        set
+        {
+            if (SetField(ref enginePreset, value))
+            {
+                SelectedExportPreset = value switch
+                {
+                    "Unity" => ExportPresets.First(preset => preset.Template?.Name == "Unity ORM"),
+                    "Unreal" => ExportPresets.First(preset => preset.Template?.Name == "Unreal ORM"),
+                    _ => ExportPresets[0]
+                };
+            }
+        }
+    }
+
+    public string ChannelMode
+    {
+        get => channelMode;
+        set => SetField(ref channelMode, value);
+    }
+
+    public int SelectedImportedAssetCount => selectedAssetIds.Count;
+
+    public int UsedSlotCount => atlasGrid.Slots.Count(slot => slot.IsOccupied);
+
+    public int AvailableSlotCount => atlasGrid.Slots.Count(slot => !slot.IsOccupied && !slot.IsLocked);
+
+    public int LockedSlotCount => atlasGrid.Slots.Count(slot => slot.IsLocked);
+
+    public int SelectedSlotCount => selectedSlotIndexes.Count;
+
+    public double SharedScalePercent
+    {
+        get
+        {
+            var selected = selectedSlotIndexes.Select(index => Slots[index].ScalePercent).Distinct().Take(2).ToArray();
+            return selected.Length == 1 ? selected[0] : 100;
+        }
+        set
+        {
+            if (!double.IsFinite(value))
+            {
+                return;
+            }
+
+            foreach (var index in selectedSlotIndexes)
+            {
+                if (!Slots[index].IsLocked)
+                {
+                    Slots[index].ScalePercent = value;
+                }
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    public double SharedOffsetXPercent
+    {
+        get
+        {
+            var selected = selectedSlotIndexes.Select(index => Slots[index].OffsetXPercent).Distinct().Take(2).ToArray();
+            return selected.Length == 1 ? selected[0] : 0;
+        }
+        set
+        {
+            if (!double.IsFinite(value))
+            {
+                return;
+            }
+
+            foreach (var index in selectedSlotIndexes)
+            {
+                if (!Slots[index].IsLocked)
+                {
+                    Slots[index].OffsetXPercent = value;
+                }
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    public double SharedOffsetYPercent
+    {
+        get
+        {
+            var selected = selectedSlotIndexes.Select(index => Slots[index].OffsetYPercent).Distinct().Take(2).ToArray();
+            return selected.Length == 1 ? selected[0] : 0;
+        }
+        set
+        {
+            if (!double.IsFinite(value))
+            {
+                return;
+            }
+
+            foreach (var index in selectedSlotIndexes)
+            {
+                if (!Slots[index].IsLocked)
+                {
+                    Slots[index].OffsetYPercent = value;
+                }
+            }
+            OnPropertyChanged();
+        }
+    }
+
     public IReadOnlyList<string> SelectedAssetIds => selectedAssetIds;
 
     public string? SelectedAssetId
@@ -182,6 +294,220 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         : $"Slot {SelectedSlot.Index + 1} · {SelectedSlot.AssetLabel}";
 
     public string GridDescription => $"{AtlasWidth} × {AtlasHeight} px   ·   {HorizontalSlots} × {VerticalSlots} slots   ·   {GetSlotSizeRange(AtlasWidth, HorizontalSlots)} × {GetSlotSizeRange(AtlasHeight, VerticalSlots)} px per slot";
+
+    public void StartNewProject(int width, int height, int columns, int rows, string engine, string channelMode)
+    {
+        if (width is < 256 or > 4096 || height is < 256 or > 4096 || columns is < 1 or > 16 || rows is < 1 or > 16)
+        {
+            throw new ArgumentOutOfRangeException("New project settings are outside supported ranges.");
+        }
+
+        HorizontalSlots = columns;
+        VerticalSlots = rows;
+        AtlasWidth = width;
+        AtlasHeight = height;
+        EnginePreset = engine;
+        ChannelMode = channelMode;
+        selectedSlotIndexes.Clear();
+        selectedSlotIndex = null;
+        atlasGrid = new AtlasGrid(columns, rows, width, height);
+        Slots.Clear();
+        foreach (var slot in atlasGrid.Slots)
+        {
+            var slotViewModel = new AtlasSlotViewModel(slot);
+            slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
+            slotViewModel.SetAtlasLayout(width, height, columns, rows);
+            Slots.Add(slotViewModel);
+        }
+
+        StatusMessage = $"Created {width} × {height} project with {columns} × {rows} slots for {engine}; {channelMode}.";
+        NotifySelectedSlotChanged();
+        OnPropertyChanged(nameof(UsedSlotCount));
+        OnPropertyChanged(nameof(AvailableSlotCount));
+        OnPropertyChanged(nameof(LockedSlotCount));
+    }
+
+    public void SaveProject(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Project file path cannot be empty.", nameof(filePath));
+        }
+
+        var fullPath = Path.GetFullPath(filePath);
+        var projectDirectory = Path.GetDirectoryName(fullPath)!;
+        var project = new AtlasProjectFile
+        {
+            AtlasWidth = AtlasWidth,
+            AtlasHeight = AtlasHeight,
+            HorizontalSlots = HorizontalSlots,
+            VerticalSlots = VerticalSlots,
+            GlobalScalePercent = GlobalScalePercent,
+            EnginePreset = EnginePreset,
+            ChannelMode = ChannelMode,
+            ExportPresetName = SelectedExportPreset.Name,
+            AssetGroups = ImportedAssets.Select(group => new AtlasProjectAssetGroup
+            {
+                Id = group.Id,
+                DisplayName = group.DisplayName,
+                IsAutomaticGroup = group.IsAutomaticGroup,
+                Textures = group.Maps.Select(pair => new AtlasProjectTexture
+                {
+                    SourcePath = Path.GetRelativePath(projectDirectory, pair.Value.SourcePath),
+                    MapType = (int)pair.Key
+                }).ToList()
+            }).ToList(),
+            Slots = atlasGrid.Slots.Select(slot => new AtlasProjectSlot
+            {
+                Index = slot.Index,
+                AssetId = slot.AssetId,
+                IsLocked = slot.IsLocked,
+                OffsetX = slot.OffsetX,
+                OffsetY = slot.OffsetY,
+                Scale = slot.Scale
+            }).ToList()
+        };
+
+        var json = JsonSerializer.Serialize(project, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(fullPath, json);
+        StatusMessage = $"Saved project to {fullPath}. Texture files remain linked at their current paths.";
+    }
+
+    public void LoadProject(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Project file path cannot be empty.", nameof(filePath));
+        }
+
+        var fullPath = Path.GetFullPath(filePath);
+        var project = JsonSerializer.Deserialize<AtlasProjectFile>(File.ReadAllText(fullPath))
+            ?? throw new InvalidDataException("The selected file does not contain a valid AtlasPacker project.");
+        ValidateProject(project);
+
+        var projectDirectory = Path.GetDirectoryName(fullPath)!;
+        var stagedGroups = new List<ImportedTextureGroupViewModel>(project.AssetGroups.Count);
+        var stagedGroupIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var groupData in project.AssetGroups)
+        {
+            if (string.IsNullOrWhiteSpace(groupData.Id) || string.IsNullOrWhiteSpace(groupData.DisplayName)
+                || !stagedGroupIds.Add(groupData.Id) || groupData.Textures.Count == 0)
+            {
+                throw new InvalidDataException("The project contains an invalid or duplicate imported texture group.");
+            }
+
+            var group = new ImportedTextureGroupViewModel(groupData.Id, groupData.DisplayName, groupData.IsAutomaticGroup);
+            var usedMapTypes = new HashSet<TextureMapType>();
+            foreach (var textureData in groupData.Textures)
+            {
+                if (string.IsNullOrWhiteSpace(textureData.SourcePath)
+                    || !Enum.IsDefined(typeof(TextureMapType), textureData.MapType)
+                    || !usedMapTypes.Add((TextureMapType)textureData.MapType))
+                {
+                    throw new InvalidDataException($"Texture group '{groupData.DisplayName}' contains invalid map data.");
+                }
+
+                var sourcePath = Path.IsPathRooted(textureData.SourcePath)
+                    ? textureData.SourcePath
+                    : Path.Combine(projectDirectory, textureData.SourcePath);
+                if (!File.Exists(sourcePath))
+                {
+                    throw new FileNotFoundException($"A source texture referenced by '{groupData.DisplayName}' could not be found.", sourcePath);
+                }
+
+                group.TryAdd((TextureMapType)textureData.MapType, ImportedTextureViewModel.Load(sourcePath));
+            }
+
+            stagedGroups.Add(group);
+        }
+
+        var stagedGrid = new AtlasGrid(project.HorizontalSlots, project.VerticalSlots, project.AtlasWidth, project.AtlasHeight);
+        var stagedSlots = project.Slots.OrderBy(slot => slot.Index).ToArray();
+        var assetIds = stagedGroups.Select(group => group.Id).ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < stagedSlots.Length; index++)
+        {
+            var slotData = stagedSlots[index];
+            if (slotData.Index != index || slotData.AssetId is not null && !assetIds.Contains(slotData.AssetId))
+            {
+                throw new InvalidDataException("The project contains an invalid slot assignment.");
+            }
+
+            if (slotData.AssetId is string assetId && !stagedGrid.TryPlace(assetId, index))
+            {
+                throw new InvalidDataException($"Could not restore the asset in slot {index + 1}.");
+            }
+
+            stagedGrid.Slots[index].OffsetX = slotData.OffsetX;
+            stagedGrid.Slots[index].OffsetY = slotData.OffsetY;
+            stagedGrid.Slots[index].Scale = slotData.Scale;
+            if (slotData.IsLocked)
+            {
+                stagedGrid.SetSlotLocked(index, true);
+            }
+        }
+
+        ImportedAssets.Clear();
+        foreach (var group in stagedGroups)
+        {
+            ImportedAssets.Add(group);
+        }
+
+        atlasGrid = stagedGrid;
+        HorizontalSlots = project.HorizontalSlots;
+        VerticalSlots = project.VerticalSlots;
+        AtlasWidth = project.AtlasWidth;
+        AtlasHeight = project.AtlasHeight;
+        GlobalScalePercent = project.GlobalScalePercent;
+        EnginePreset = project.EnginePreset;
+        ChannelMode = project.ChannelMode;
+        SelectedExportPreset = ExportPresets.Single(option => option.Name == project.ExportPresetName);
+        Slots.Clear();
+        foreach (var slot in atlasGrid.Slots)
+        {
+            var slotViewModel = new AtlasSlotViewModel(slot);
+            slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
+            slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
+            slotViewModel.Refresh(ImportedAssets.FirstOrDefault(group => string.Equals(group.Id, slot.AssetId, StringComparison.Ordinal)));
+            Slots.Add(slotViewModel);
+        }
+
+        selectedSlotIndexes.Clear();
+        selectedSlotIndex = null;
+        SetSelectedAssets([]);
+        StatusMessage = $"Opened project '{Path.GetFileNameWithoutExtension(fullPath)}'.";
+        NotifySelectedSlotChanged();
+    }
+
+    private static void ValidateProject(AtlasProjectFile project)
+    {
+        if (project.Version != 1)
+        {
+            throw new InvalidDataException($"Project version {project.Version} is not supported.");
+        }
+
+        if (project.AtlasWidth is < 256 or > 4096 || project.AtlasHeight is < 256 or > 4096
+            || project.HorizontalSlots is < 1 or > 16 || project.VerticalSlots is < 1 or > 16
+            || !double.IsFinite(project.GlobalScalePercent) || project.GlobalScalePercent is < 10 or > 400
+            || !EngineOptions.Values.Contains(project.EnginePreset, StringComparer.Ordinal)
+            || !ChannelModeOptions.Values.Contains(project.ChannelMode, StringComparer.Ordinal)
+            || project.AssetGroups is null || project.AssetGroups.Any(group => group is null || group.Textures is null)
+            || project.Slots is null || project.Slots.Any(slot => slot is null)
+            || project.Slots.Count != project.HorizontalSlots * project.VerticalSlots
+            || !ExportPresetsForValidation.Contains(project.ExportPresetName)
+            || project.Slots.Any(slot => !double.IsFinite(slot.OffsetX) || slot.OffsetX is < -0.25 or > 0.25
+                || !double.IsFinite(slot.OffsetY) || slot.OffsetY is < -0.25 or > 0.25
+                || !double.IsFinite(slot.Scale) || slot.Scale is < 0.1 or > 4.0))
+        {
+            throw new InvalidDataException("The project settings or slot transforms are missing or outside supported limits.");
+        }
+    }
+
+    private static readonly HashSet<string> ExportPresetsForValidation =
+    [
+        "Separate map atlases",
+        "Unity ORM (AO / Roughness / Metallic)",
+        "Unreal ORM (AO / Roughness / Metallic)"
+    ];
 
     public void ImportImages(IEnumerable<string> paths)
     {
@@ -263,6 +589,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         SelectedAssetId = selectedAssetIds.LastOrDefault();
+        OnPropertyChanged(nameof(SelectedImportedAssetCount));
         GroupSelectedAssetsCommand.NotifyCanExecuteChanged();
         AddSelectedAssetsToGridCommand.NotifyCanExecuteChanged();
     }
@@ -535,12 +862,46 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public void SelectProjectSettings()
     {
-        if (selectedSlotIndex is int previousIndex && previousIndex >= 0 && previousIndex < Slots.Count)
+        foreach (var index in selectedSlotIndexes)
         {
-            Slots[previousIndex].IsSelected = false;
+            if (index >= 0 && index < Slots.Count)
+            {
+                Slots[index].IsSelected = false;
+            }
+        }
+        selectedSlotIndexes.Clear();
+        selectedSlotIndex = null;
+        NotifySelectedSlotChanged();
+    }
+
+    public void SelectSlots(IEnumerable<int> indexes, bool extendSelection)
+    {
+        if (!extendSelection)
+        {
+            foreach (var index in selectedSlotIndexes)
+            {
+                if (index >= 0 && index < Slots.Count)
+                {
+                    Slots[index].IsSelected = false;
+                }
+            }
+            selectedSlotIndexes.Clear();
         }
 
-        selectedSlotIndex = null;
+        foreach (var index in indexes)
+        {
+            if (index >= 0 && index < Slots.Count)
+            {
+                selectedSlotIndexes.Add(index);
+                Slots[index].IsSelected = true;
+            }
+        }
+
+        selectedSlotIndex = selectedSlotIndexes.LastOrDefault();
+        if (!selectedSlotIndexes.Contains(selectedSlotIndex ?? -1))
+        {
+            selectedSlotIndex = null;
+        }
         NotifySelectedSlotChanged();
     }
 
@@ -556,6 +917,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Slots[previousIndex].IsSelected = false;
         }
 
+        selectedSlotIndexes.Clear();
+        selectedSlotIndexes.Add(slot.Index);
         selectedSlotIndex = slot.Index;
         Slots[slot.Index].IsSelected = true;
         NotifySelectedSlotChanged();
@@ -832,6 +1195,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SelectedSlotDescription));
         OnPropertyChanged(nameof(IsProjectSettingsSelected));
         OnPropertyChanged(nameof(IsSlotSelected));
+        OnPropertyChanged(nameof(SelectedSlotCount));
+        OnPropertyChanged(nameof(SharedScalePercent));
+        OnPropertyChanged(nameof(SharedOffsetXPercent));
+        OnPropertyChanged(nameof(SharedOffsetYPercent));
+        OnPropertyChanged(nameof(UsedSlotCount));
+        OnPropertyChanged(nameof(AvailableSlotCount));
+        OnPropertyChanged(nameof(LockedSlotCount));
         AssignAssetCommand.NotifyCanExecuteChanged();
         ToggleLockCommand.NotifyCanExecuteChanged();
         ClearSlotCommand.NotifyCanExecuteChanged();

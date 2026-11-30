@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:AtlasPacker"
         xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
         mc:Ignorable="d"
         Title="AtlasPacker" Height="820" Width="1400" MinHeight="640" MinWidth="1000"
@@ -61,10 +62,26 @@
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <DockPanel Grid.Row="0" Margin="0,0,0,18">
+        <Menu Grid.Row="0" Margin="-20,-20,-20,12" Padding="12,4" Background="#171E29" Foreground="#E5EAF1">
+            <MenuItem Header="File">
+                <MenuItem Header="New Project..." Click="NewProjectMenu_Click" />
+                <MenuItem Header="Open Project..." Click="OpenProjectMenu_Click" />
+                <MenuItem Header="Save Project..." Click="SaveProjectMenu_Click" />
+                <Separator />
+                <MenuItem Header="Import Images..." Click="ImportImagesButton_Click" />
+                <MenuItem Header="Export Atlas PNGs..." Click="ExportAtlasesButton_Click" />
+                <Separator />
+                <MenuItem Header="Exit" Click="ExitMenu_Click" />
+            </MenuItem>
+            <MenuItem Header="Edit" />
+            <MenuItem Header="View" />
+            <MenuItem Header="Help" />
+        </Menu>
+        <DockPanel Grid.Row="1" Margin="0,0,0,18">
             <StackPanel DockPanel.Dock="Left">
                 <TextBlock Text="ATLASPACKER" FontSize="22" FontWeight="Bold" />
                 <TextBlock Text="Texture atlas workspace" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,3,0,0" />
@@ -73,7 +90,7 @@
                 <TextBlock Text="EARLY PROTOTYPE" Foreground="#F3C96A" FontSize="10" FontWeight="SemiBold" />
             </Border>
         </DockPanel>
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="230" />
                 <ColumnDefinition Width="*" />
@@ -83,12 +100,13 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="IMPORTED ASSETS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                        <TextBlock Text="Import images, then Ctrl-click to select maps to group." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,12" />
+                        <TextBlock Text="{Binding SelectedImportedAssetCount, StringFormat='{}{0} selected'}" FontSize="10" FontWeight="SemiBold" Foreground="#61A7FF" Margin="0,5,0,0" />
+                        <TextBlock Text="Import images, then Ctrl-click to select maps to group." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,12" />
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                         <Button Content="Import images…" Click="ImportImagesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
                         <Button Content="Add selected to grid" Command="{Binding AddSelectedAssetsToGridCommand}" Background="#1E4168" BorderBrush="#35699F" />
-                        <Button Content="Group selected maps" Click="GroupSelectedAssetsButton_Click" />
+                        <Button Content="Combine selected texture set" Click="GroupSelectedAssetsButton_Click" ToolTip="Manually combine selected imported images into one logical texture set, for example base color plus roughness and metallic maps." />
                         <Button Content="Remove selected" Command="{Binding RemoveAssetCommand}" />
                     </StackPanel>
                     <ListBox x:Name="ImportedAssetsList" ItemsSource="{Binding ImportedAssets}" SelectionMode="Extended" SelectionChanged="ImportedAssets_SelectionChanged" Background="Transparent" BorderThickness="0" Foreground="#E5EAF1" PreviewMouseLeftButtonDown="ImportedAssets_PreviewMouseLeftButtonDown" PreviewMouseMove="ImportedAssets_PreviewMouseMove">
@@ -139,7 +157,9 @@
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                             <TextBlock Text="WORKSPACE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock DockPanel.Dock="Right" Text="Atlas preview · images are clipped to their grid cells" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding UsedSlotCount, StringFormat='Used: {0}'}" FontSize="11" Foreground="#61A7FF" Margin="0,0,12,0" HorizontalAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding AvailableSlotCount, StringFormat='Available: {0}'}" FontSize="11" Foreground="#8D9AAF" Margin="0,0,12,0" HorizontalAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding LockedSlotCount, StringFormat='Locked: {0}'}" FontSize="11" Foreground="#D9A441" Margin="0,0,12,0" HorizontalAlignment="Right" />
                         </DockPanel>
                         <Viewbox Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ItemsControl ItemsSource="{Binding Slots}" Width="{Binding AtlasWidth}" Height="{Binding AtlasHeight}" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -224,7 +244,11 @@
                         <TextBlock Text="PROPERTIES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12" />
                         <StackPanel Visibility="{Binding IsProjectSettingsSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <TextBlock Text="PROJECT SETTINGS" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,10" />
-                            <TextBlock Text="Grid columns × rows" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="Target engine" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                            <ComboBox ItemsSource="{x:Static local:EngineOptions.Values}" SelectedItem="{Binding EnginePreset}" Width="220" HorizontalAlignment="Left" />
+                            <TextBlock Text="Channel layout" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
+                            <ComboBox ItemsSource="{x:Static local:ChannelModeOptions.Values}" SelectedItem="{Binding ChannelMode}" Width="220" HorizontalAlignment="Left" />
+                            <TextBlock Text="Grid columns × rows" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBox Width="58" Text="{Binding HorizontalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Columns" />
                                 <TextBlock Text="×" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
@@ -245,14 +269,14 @@
                                     <ColumnDefinition Width="14" />
                                 </Grid.ColumnDefinitions>
                                 <Slider Minimum="10" Maximum="400" Value="{Binding GlobalScalePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" />
-                                <TextBox Grid.Column="1" Text="{Binding GlobalScalePercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" HorizontalContentAlignment="Right" />
+                                <TextBox Grid.Column="1" Text="{Binding GlobalScalePercent, StringFormat=F0, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" HorizontalContentAlignment="Right" />
                                 <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <TextBlock Text="Multiplies each slot's individual scale." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                             <TextBlock Text="Click an empty area of the workspace to return to project settings." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,14,0,0" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding IsSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <TextBlock Text="Selected slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
+                            <TextBlock Text="{Binding SelectedSlotCount, StringFormat='{}{0} selected slot(s)'}" FontSize="12" Foreground="#61A7FF" Margin="0,0,0,5" />
                             <TextBlock Text="{Binding SelectedSlotDescription}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="Reorder slot" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
                             <Grid HorizontalAlignment="Left">
@@ -266,10 +290,10 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Up" Width="38" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Left" Width="38" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Margin="1" />
+                                <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Up" Width="38" Height="30" Padding="2" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Left" Width="38" Height="38" Padding="2" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Height="30" Padding="2" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Height="38" Padding="2" Margin="1" />
                             </Grid>
                             <TextBlock Text="Position within slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,4" />
                             <Grid>
@@ -280,8 +304,8 @@
                                     <ColumnDefinition Width="14" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="X" VerticalAlignment="Center" />
-                                <Slider Grid.Column="1" Minimum="-1" Maximum="1" Value="{Binding SelectedSlot.OffsetX, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Horizontal position relative to slot size" />
-                                <TextBox Grid.Column="2" Text="{Binding SelectedSlot.OffsetXPercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <Slider Grid.Column="1" Minimum="-25" Maximum="25" Value="{Binding SharedOffsetXPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSlotSelected}" ToolTip="Horizontal position within selected slots" />
+                                <TextBox Grid.Column="2" Text="{Binding SharedOffsetXPercent, StringFormat=F0, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding IsSlotSelected}" HorizontalContentAlignment="Right" />
                                 <TextBlock Grid.Column="3" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <Grid>
@@ -292,8 +316,8 @@
                                     <ColumnDefinition Width="14" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Y" VerticalAlignment="Center" />
-                                <Slider Grid.Column="1" Minimum="-1" Maximum="1" Value="{Binding SelectedSlot.OffsetY, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Vertical position relative to slot size" />
-                                <TextBox Grid.Column="2" Text="{Binding SelectedSlot.OffsetYPercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <Slider Grid.Column="1" Minimum="-25" Maximum="25" Value="{Binding SharedOffsetYPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSlotSelected}" ToolTip="Vertical position within selected slots" />
+                                <TextBox Grid.Column="2" Text="{Binding SharedOffsetYPercent, StringFormat=F0, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding IsSlotSelected}" HorizontalContentAlignment="Right" />
                                 <TextBlock Grid.Column="3" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <TextBlock Text="Scale" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,2" />
@@ -303,8 +327,8 @@
                                     <ColumnDefinition Width="46" />
                                     <ColumnDefinition Width="14" />
                                 </Grid.ColumnDefinitions>
-                                <Slider Minimum="0.1" Maximum="4" Value="{Binding SelectedSlot.Scale, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Scale after automatic fit; values above 100% crop at slot edges" />
-                                <TextBox Grid.Column="1" Text="{Binding SelectedSlot.ScalePercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <Slider Grid.Column="0" Minimum="10" Maximum="400" Value="{Binding SharedScalePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSlotSelected}" ToolTip="Scale for selected slots" />
+                                <TextBox Grid.Column="1" Text="{Binding SharedScalePercent, StringFormat=F0, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding IsSlotSelected}" HorizontalContentAlignment="Right" />
                                 <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <Button Content="Reset to centered fit" Command="{Binding ResetTransformCommand}" />
@@ -317,14 +341,18 @@
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,16,0,12" />
                         <TextBlock Text="Export preset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding ExportPresets}" SelectedItem="{Binding SelectedExportPreset}" DisplayMemberPath="Name" />
-                        <Button Content="Export atlas PNGs…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
+                        <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                        <TextBlock Text="PLACE ASSET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
                         <Button Content="Assign asset to selected slot" Command="{Binding AssignAssetCommand}" Background="#263448" BorderBrush="#354761" />
-                        <TextBlock Text="Separate maps or pack AO / roughness / metallic into an ORM atlas. Missing maps use engine-friendly fallback values." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,12,0,0" />
+                        <TextBlock Text="Choose an imported asset, then assign it to the selected workspace slot." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,8,0,0" />
+                        <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                        <TextBlock Text="EXPORT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
+                        <Button Content="Export atlas PNGs…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>
         </Grid>
-        <Border Grid.Row="2" Background="#171E29" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,14,0,0">
+        <Border Grid.Row="3" Background="#171E29" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,14,0,0">
             <DockPanel>
                 <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" />
                 <TextBlock DockPanel.Dock="Right" Text="{Binding GridDescription}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="16,0,0,0" />

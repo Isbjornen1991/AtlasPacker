@@ -52,9 +52,9 @@ public sealed class AtlasSlot
 
     private static double ValidateOffset(double value, string parameterName)
     {
-        if (!double.IsFinite(value) || value is < -1.0 or > 1.0)
+        if (!double.IsFinite(value) || value is < -0.25 or > 0.25)
         {
-            throw new ArgumentOutOfRangeException(parameterName, "Slot image offset must be between -1.0 and 1.0 slot widths/heights.");
+            throw new ArgumentOutOfRangeException(parameterName, "Slot image offset must be between -25% and 25% of the slot size.");
         }
 
         return value;

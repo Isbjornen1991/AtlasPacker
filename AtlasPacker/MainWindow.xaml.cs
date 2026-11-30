@@ -19,6 +19,83 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = new MainWindowViewModel();
+        Loaded += (_, _) => ShowNewProjectDialog();
+    }
+
+    private void NewProjectMenu_Click(object sender, RoutedEventArgs e)
+    {
+        ShowNewProjectDialog();
+    }
+
+    private void OpenProjectMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Open AtlasPacker project",
+            Filter = "AtlasPacker project (*.atlaspack)|*.atlaspack|All files (*.*)|*.*",
+            DefaultExt = ".atlaspack",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(this) != true || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.LoadProject(dialog.FileName);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Could not open the project: {exception.Message}", "Open project failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SaveProjectMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save AtlasPacker project",
+            Filter = "AtlasPacker project (*.atlaspack)|*.atlaspack",
+            DefaultExt = ".atlaspack",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = "AtlasProject.atlaspack"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.SaveProject(dialog.FileName);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"Could not save the project: {exception.Message}", "Save project failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExitMenu_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void ShowNewProjectDialog()
+    {
+        var dialog = new NewProjectDialog { Owner = this };
+        if (dialog.ShowDialog() == true && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.StartNewProject(dialog.AtlasWidth, dialog.AtlasHeight, dialog.HorizontalSlots, dialog.VerticalSlots, dialog.Engine, dialog.ChannelMode);
+        }
     }
 
     private void ImportImagesButton_Click(object sender, RoutedEventArgs e)
@@ -197,7 +274,8 @@ public partial class MainWindow : Window
 
         if (FindVisualAncestor<Image>(originalSource) is { Source: not null })
         {
-            viewModel.SelectSlotCommand.Execute(slot);
+            var extend = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            viewModel.SelectSlots([slot.Index], extend);
         }
         else
         {

@@ -56,8 +56,9 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         get => slot.OffsetX;
         set
         {
-            slot.OffsetX = value;
+            slot.OffsetX = Math.Clamp(value, -0.25, 0.25);
             OnPropertyChanged();
+            OnPropertyChanged(nameof(OffsetXPercent));
             OnPropertyChanged(nameof(OffsetDescription));
             UpdateImageMetrics();
         }
@@ -68,8 +69,9 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         get => slot.OffsetY;
         set
         {
-            slot.OffsetY = value;
+            slot.OffsetY = Math.Clamp(value, -0.25, 0.25);
             OnPropertyChanged();
+            OnPropertyChanged(nameof(OffsetYPercent));
             OnPropertyChanged(nameof(OffsetDescription));
             UpdateImageMetrics();
         }
@@ -82,6 +84,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         {
             slot.Scale = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ScalePercent));
             OnPropertyChanged(nameof(ScaleDescription));
             UpdateImageMetrics();
         }
@@ -101,7 +104,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
                 return;
             }
 
-            OffsetX = Math.Clamp(value, -100, 100) / 100;
+            OffsetX = Math.Clamp(value, -25, 25) / 100;
             OnPropertyChanged();
         }
     }
@@ -116,7 +119,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
                 return;
             }
 
-            OffsetY = Math.Clamp(value, -100, 100) / 100;
+            OffsetY = Math.Clamp(value, -25, 25) / 100;
             OnPropertyChanged();
         }
     }
