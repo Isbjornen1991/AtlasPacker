@@ -48,7 +48,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         ];
         SelectedExportPreset = ExportPresets[0];
 
-        RemoveAssetCommand = new DelegateCommand(_ => RemoveSelectedAsset(), _ => SelectedAssetId is not null);
+        RemoveAssetCommand = new DelegateCommand(_ => RemoveSelectedAsset(), _ => selectedAssetIds.Count == 1);
         GroupSelectedAssetsCommand = new DelegateCommand(_ => GroupSelectedAssets(selectedAssetIds), _ => selectedAssetIds.Count > 1);
         AddSelectedAssetsToGridCommand = new DelegateCommand(_ => AddSelectedAssetsToGrid(), _ => selectedAssetIds.Count > 0);
         SelectSlotCommand = new DelegateCommand(SelectSlot);
@@ -195,7 +195,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    public bool IsProjectSettingsSelected => SelectedSlot is null;
+    public bool IsProjectSettingsSelected => SelectedSlot is null && selectedAssetIds.Count == 0;
+
+    public bool IsImportedAssetsSelected => SelectedSlot is null && selectedAssetIds.Count > 0;
 
     public bool IsSlotSelected => SelectedSlot is not null;
 
@@ -223,6 +225,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     public int SelectedImportedAssetCount => selectedAssetIds.Count;
+
+    public bool HasSelectedImportedAssets => selectedAssetIds.Count > 0;
 
     public bool HasSelectedImportedMap => selectedMapGroupId is not null && selectedMapType.HasValue;
 
@@ -701,7 +705,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             group.IsSelected = selectedIds.Contains(group.Id);
         }
 
-        if (selectedMapGroupId is not null && !selectedAssetIds.Contains(selectedMapGroupId, StringComparer.Ordinal))
+        if (selectedMapGroupId is not null
+            && (selectedAssetIds.Count != 1 || !selectedAssetIds.Contains(selectedMapGroupId, StringComparer.Ordinal)))
         {
             var previousGroup = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, selectedMapGroupId, StringComparison.Ordinal));
             if (previousGroup is not null)
@@ -715,10 +720,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(SelectedImportedMapDescription));
         }
 
+        if (selectedAssetIds.Count > 0 && selectedSlotIndexes.Count > 0)
+        {
+            ClearSelectedSlots();
+        }
+
         SelectedAssetId = selectedAssetIds.LastOrDefault();
         OnPropertyChanged(nameof(SelectedImportedAssetCount));
+        OnPropertyChanged(nameof(HasSelectedImportedAssets));
+        OnPropertyChanged(nameof(IsImportedAssetsSelected));
+        OnPropertyChanged(nameof(IsProjectSettingsSelected));
         GroupSelectedAssetsCommand.NotifyCanExecuteChanged();
         AddSelectedAssetsToGridCommand.NotifyCanExecuteChanged();
+        RemoveAssetCommand.NotifyCanExecuteChanged();
     }
 
     public void SelectImportedMap(string groupId, TextureMapType mapType)
@@ -734,7 +748,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         if (previousGroup is not null)
         {
             previousGroup.SelectedMapType = null;
-            OnPropertyChanged(nameof(previousGroup.MapItems));
         }
 
         selectedMapGroupId = groupId;
@@ -1238,20 +1251,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public void SelectProjectSettings()
     {
-        foreach (var index in selectedSlotIndexes)
-        {
-            if (index >= 0 && index < Slots.Count)
-            {
-                Slots[index].IsSelected = false;
-            }
-        }
-        selectedSlotIndexes.Clear();
-        selectedSlotIndex = null;
+        ClearSelectedSlots();
+        SetSelectedAssets([]);
         NotifySelectedSlotChanged();
     }
 
     public void SelectSlots(IEnumerable<int> indexes, bool extendSelection)
     {
+        SetSelectedAssets([]);
         if (!extendSelection)
         {
             foreach (var index in selectedSlotIndexes)
@@ -1288,6 +1295,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return;
         }
 
+        SetSelectedAssets([]);
         if (selectedSlotIndex is int previousIndex && previousIndex < Slots.Count)
         {
             Slots[previousIndex].IsSelected = false;
@@ -1631,11 +1639,27 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         return selected.Length == 1 ? selected[0].ToString("F0", CultureInfo.CurrentCulture) : "Mixed";
     }
 
+    private void ClearSelectedSlots()
+    {
+        foreach (var index in selectedSlotIndexes)
+        {
+            if (index >= 0 && index < Slots.Count)
+            {
+                Slots[index].IsSelected = false;
+            }
+        }
+
+        selectedSlotIndexes.Clear();
+        selectedSlotIndex = null;
+        NotifySelectedSlotChanged();
+    }
+
     private void NotifySelectedSlotChanged()
     {
         OnPropertyChanged(nameof(SelectedSlot));
         OnPropertyChanged(nameof(SelectedSlotDescription));
         OnPropertyChanged(nameof(IsProjectSettingsSelected));
+        OnPropertyChanged(nameof(IsImportedAssetsSelected));
         OnPropertyChanged(nameof(IsSlotSelected));
         OnPropertyChanged(nameof(IsSingleSlotSelected));
         OnPropertyChanged(nameof(SelectedSlotCount));
