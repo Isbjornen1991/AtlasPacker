@@ -26,6 +26,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string channelMode = "Multiple channels";
     private string? selectedAssetId;
     private IReadOnlyList<string> selectedAssetIds = [];
+    private string? selectedMapGroupId;
+    private TextureMapType? selectedMapType;
     private bool isDragReorderMode;
     private string selectedDisplayChannel = "Base Color";
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
@@ -221,6 +223,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     public int SelectedImportedAssetCount => selectedAssetIds.Count;
+
+    public bool HasSelectedImportedMap => selectedMapGroupId is not null && selectedMapType.HasValue;
+
+    public string SelectedImportedMapDescription => GetSelectedImportedMap() is { } selectedMap
+        ? $"{selectedMap.MapType}: {selectedMap.Texture.DisplayName}"
+        : "Select a map inside a folder to replace or reimport it.";
 
     public int UsedSlotCount => atlasGrid.Slots.Count(slot => slot.IsOccupied);
 
@@ -687,10 +695,204 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .Where(id => ImportedAssets.Any(asset => string.Equals(asset.Id, id, StringComparison.Ordinal)))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var selectedIds = selectedAssetIds.ToHashSet(StringComparer.Ordinal);
+        foreach (var group in ImportedAssets)
+        {
+            group.IsSelected = selectedIds.Contains(group.Id);
+        }
+
+        if (selectedMapGroupId is not null && !selectedAssetIds.Contains(selectedMapGroupId, StringComparer.Ordinal))
+        {
+            var previousGroup = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, selectedMapGroupId, StringComparison.Ordinal));
+            if (previousGroup is not null)
+            {
+                previousGroup.SelectedMapType = null;
+            }
+
+            selectedMapGroupId = null;
+            selectedMapType = null;
+            OnPropertyChanged(nameof(HasSelectedImportedMap));
+            OnPropertyChanged(nameof(SelectedImportedMapDescription));
+        }
+
         SelectedAssetId = selectedAssetIds.LastOrDefault();
         OnPropertyChanged(nameof(SelectedImportedAssetCount));
         GroupSelectedAssetsCommand.NotifyCanExecuteChanged();
         AddSelectedAssetsToGridCommand.NotifyCanExecuteChanged();
+    }
+
+    public void SelectImportedMap(string groupId, TextureMapType mapType)
+    {
+        var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, groupId, StringComparison.Ordinal));
+        if (group is null || !group.Maps.ContainsKey(mapType))
+        {
+            StatusMessage = "The selected map is no longer available.";
+            return;
+        }
+
+        var previousGroup = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, selectedMapGroupId, StringComparison.Ordinal));
+        if (previousGroup is not null)
+        {
+            previousGroup.SelectedMapType = null;
+            OnPropertyChanged(nameof(previousGroup.MapItems));
+        }
+
+        selectedMapGroupId = groupId;
+        selectedMapType = mapType;
+        group.SelectedMapType = mapType;
+        OnPropertyChanged(nameof(HasSelectedImportedMap));
+        OnPropertyChanged(nameof(SelectedImportedMapDescription));
+        SetSelectedAssets([groupId]);
+    }
+
+    public bool UngroupSelectedImportedMap()
+    {
+        var selectedMap = GetSelectedImportedMap();
+        if (selectedMap is null)
+        {
+            StatusMessage = "Select a map inside a texture folder before ungrouping it.";
+            return false;
+        }
+
+        var selected = selectedMap.Value;
+        var occupiedSlot = atlasGrid.Slots.FirstOrDefault(slot => string.Equals(slot.AssetId, selected.Group.Id, StringComparison.Ordinal));
+        if (occupiedSlot is not null && occupiedSlot.IsLocked)
+        {
+            StatusMessage = "Unlock the texture set's slot before ungrouping one of its maps.";
+            return false;
+        }
+
+        var groupIndex = ImportedAssets.IndexOf(selected.Group);
+        var displayName = Path.GetFileNameWithoutExtension(selected.Texture.DisplayName);
+        selected.Group.RemoveMap(selected.MapType);
+
+        ImportedTextureGroupViewModel standaloneGroup;
+        if (selected.Group.Maps.Count == 0)
+        {
+            ImportedAssets.Remove(selected.Group);
+            standaloneGroup = new ImportedTextureGroupViewModel(selected.Group.Id, displayName, false);
+            standaloneGroup.TryAdd(selected.MapType, selected.Texture);
+            ImportedAssets.Insert(groupIndex, standaloneGroup);
+        }
+        else
+        {
+            standaloneGroup = new ImportedTextureGroupViewModel($"ungrouped:{Guid.NewGuid():N}", displayName, false);
+            standaloneGroup.TryAdd(selected.MapType, selected.Texture);
+            ImportedAssets.Insert(groupIndex + 1, standaloneGroup);
+        }
+
+        RefreshSlotsForAsset(selected.Group.Id);
+        selectedMapGroupId = null;
+        selectedMapType = null;
+        SetSelectedAssets([standaloneGroup.Id]);
+        SelectImportedMap(standaloneGroup.Id, selected.MapType);
+        StatusMessage = $"Ungrouped {selected.MapType} as {standaloneGroup.DisplayName}; the image remains in the project.";
+        return true;
+    }
+
+    public bool RemoveSelectedImportedMap()
+    {
+        var selectedMap = GetSelectedImportedMap();
+        if (selectedMap is null)
+        {
+            StatusMessage = "Select a map inside a texture folder before removing it.";
+            return false;
+        }
+
+        var selected = selectedMap.Value;
+        var occupiedSlot = atlasGrid.Slots.FirstOrDefault(slot => string.Equals(slot.AssetId, selected.Group.Id, StringComparison.Ordinal));
+        if (occupiedSlot is not null && occupiedSlot.IsLocked)
+        {
+            StatusMessage = "Unlock the texture set's slot before removing one of its maps.";
+            return false;
+        }
+
+        selected.Group.RemoveMap(selected.MapType);
+        selectedMapGroupId = null;
+        selectedMapType = null;
+        OnPropertyChanged(nameof(HasSelectedImportedMap));
+        OnPropertyChanged(nameof(SelectedImportedMapDescription));
+
+        if (selected.Group.Maps.Count == 0)
+        {
+            if (occupiedSlot is not null)
+            {
+                atlasGrid.Remove(selected.Group.Id);
+                Slots[occupiedSlot.Index].Refresh();
+            }
+
+            ImportedAssets.Remove(selected.Group);
+            SetSelectedAssets(selectedAssetIds.Where(id => !string.Equals(id, selected.Group.Id, StringComparison.Ordinal)));
+            StatusMessage = $"Removed the last map and empty texture folder {selected.Group.DisplayName}.";
+        }
+        else
+        {
+            RefreshSlotsForAsset(selected.Group.Id);
+            StatusMessage = $"Removed {selected.MapType} from {selected.Group.DisplayName}.";
+        }
+
+        return true;
+    }
+
+    public bool ReimportSelectedImportedMap()
+    {
+        var selectedMap = GetSelectedImportedMap();
+        if (selectedMap is null)
+        {
+            StatusMessage = "Select a map inside a texture folder before reimporting it.";
+            return false;
+        }
+
+        return ReplaceSelectedImportedMap(selectedMap.Value.Texture.SourcePath);
+    }
+
+    public bool ReplaceSelectedImportedMap(string path)
+    {
+        var selectedMap = GetSelectedImportedMap();
+        if (selectedMap is null)
+        {
+            StatusMessage = "Select a map inside a texture folder before replacing or reimporting it.";
+            return false;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var selected = selectedMap.Value;
+            var isSameSource = string.Equals(selected.Texture.SourcePath, fullPath, StringComparison.OrdinalIgnoreCase);
+            if (!isSameSource && ImportedAssets.Any(group => group.Textures.Any(texture => string.Equals(texture.SourcePath, fullPath, StringComparison.OrdinalIgnoreCase))))
+            {
+                StatusMessage = "That image is already imported. Choose a different image to replace this map.";
+                return false;
+            }
+
+            var replacement = ImportedTextureViewModel.Load(fullPath);
+            selected.Group.SetMap(selected.MapType, replacement);
+            RefreshSlotsForAsset(selected.Group.Id);
+            OnPropertyChanged(nameof(SelectedImportedMapDescription));
+            StatusMessage = isSameSource
+                ? $"Reimported {selected.MapType} from {replacement.DisplayName}."
+                : $"Replaced {selected.MapType} in {selected.Group.DisplayName} with {replacement.DisplayName}.";
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FormatException)
+        {
+            StatusMessage = $"Could not load the replacement image: {exception.Message}";
+            return false;
+        }
+    }
+
+    private (ImportedTextureGroupViewModel Group, TextureMapType MapType, ImportedTextureViewModel Texture)? GetSelectedImportedMap()
+    {
+        if (selectedMapGroupId is null || selectedMapType is not TextureMapType mapType)
+        {
+            return null;
+        }
+
+        var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, selectedMapGroupId, StringComparison.Ordinal));
+        return group is not null && group.Maps.TryGetValue(mapType, out var texture)
+            ? (group, mapType, texture)
+            : null;
     }
 
     public int AddSelectedAssetsToGrid()
@@ -1029,7 +1231,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             ImportedAssets.Remove(asset);
         }
 
-        SelectedAssetId = null;
+        SetSelectedAssets(selectedAssetIds.Where(id => !string.Equals(id, assetId, StringComparison.Ordinal)));
         StatusMessage = $"Removed {asset?.DisplayName ?? assetId}.";
         NotifySelectedSlotChanged();
     }

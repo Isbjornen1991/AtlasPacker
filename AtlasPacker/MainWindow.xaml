@@ -161,22 +161,29 @@
         </DockPanel>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="230" MinWidth="180" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" MinWidth="350" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="260" MinWidth="210" />
             </Grid.ColumnDefinitions>
             <Border Grid.Column="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,12,0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="IMPORTED ASSETS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                        <TextBlock Text="{Binding SelectedImportedAssetCount, StringFormat='{}{0} selected'}" FontSize="10" FontWeight="SemiBold" Foreground="#61A7FF" Margin="0,5,0,0" />
-                        <TextBlock Text="Import maps together by filename, or combine selected images and assign channels. Drag a single map onto an occupied slot to add it to the currently viewed channel." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,12" />
+                        <TextBlock Text="{Binding SelectedImportedAssetCount, StringFormat='{}{0} folder(s) selected'}" FontSize="10" FontWeight="SemiBold" Foreground="#61A7FF" Margin="0,5,0,0" />
+                        <TextBlock Text="{Binding SelectedImportedMapDescription}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,5,0,0" />
+                        <TextBlock Text="Texture sets are folders: select a folder to add the set, or expand it to replace or reimport one channel." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,12" />
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                         <Button Content="Import images…" Click="ImportImagesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
-                        <Button Content="Add selected to grid" Command="{Binding AddSelectedAssetsToGridCommand}" Background="#1E4168" BorderBrush="#35699F" />
-                        <Button Content="Combine selected texture set" Click="GroupSelectedAssetsButton_Click" ToolTip="Combine selected images into one texture set. Unrecognized filenames prompt for a channel assignment." />
-                        <Button Content="Remove selected" Command="{Binding RemoveAssetCommand}" />
+                        <Button Content="Add selected folder(s) to grid" Command="{Binding AddSelectedAssetsToGridCommand}" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Reimport selected map" Click="ReimportSelectedMapButton_Click" IsEnabled="{Binding HasSelectedImportedMap}" />
+                        <Button Content="Replace selected map…" Click="ReplaceSelectedMapButton_Click" IsEnabled="{Binding HasSelectedImportedMap}" />
+                        <Button Content="Ungroup selected map" Click="UngroupSelectedMapButton_Click" IsEnabled="{Binding HasSelectedImportedMap}" />
+                        <Button Content="Combine selected folders" Click="GroupSelectedAssetsButton_Click" ToolTip="Combine selected imported images into one texture set. Unrecognized filenames prompt for a channel assignment." />
+                        <Button Content="Remove selected map" Click="RemoveSelectedMapButton_Click" IsEnabled="{Binding HasSelectedImportedMap}" />
+                        <Button Content="Remove selected folder" Command="{Binding RemoveAssetCommand}" />
                     </StackPanel>
                     <ListBox x:Name="ImportedAssetsList" ItemsSource="{Binding ImportedAssets}" SelectionMode="Extended" SelectionChanged="ImportedAssets_SelectionChanged" Background="Transparent" BorderThickness="0" Foreground="#E5EAF1" PreviewMouseLeftButtonDown="ImportedAssets_PreviewMouseLeftButtonDown" PreviewMouseMove="ImportedAssets_PreviewMouseMove">
                         <ListBox.ItemContainerStyle>
@@ -200,28 +207,68 @@
                                 </Setter>
                             </Style>
                         </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="54" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Width="46" Height="46" Background="#10151D" CornerRadius="4" ClipToBounds="True">
-                                            <Image Source="{Binding Preview}" Stretch="Uniform" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
-                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding MapSummary}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
-                                            <TextBlock Text="{Binding DimensionsLabel}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
-                                        </StackPanel>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Expander IsExpanded="True" Foreground="#E5EAF1" Background="Transparent">
+                                            <Expander.Header>
+                                                <Grid MinWidth="160">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="24" />
+                                                        <ColumnDefinition Width="42" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=OneWay}" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip="Include this folder in the selection" />
+                                                    <Border Grid.Column="1" Width="36" Height="36" Background="#10151D" CornerRadius="4" ClipToBounds="True">
+                                                        <Image Source="{Binding Preview}" Stretch="Uniform" />
+                                                    </Border>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding MapSummary}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                                                        <TextBlock Text="{Binding DimensionsLabel}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Expander.Header>
+                                            <ItemsControl ItemsSource="{Binding MapItems}" Margin="14,4,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Click="ImportedMap_Click" Tag="{Binding}" HorizontalContentAlignment="Stretch" Padding="4" Margin="0,2">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                    <Setter Property="Background" Value="#111722" />
+                                                                    <Setter Property="BorderBrush" Value="#283344" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                            <Setter Property="Background" Value="#263D58" />
+                                                                            <Setter Property="BorderBrush" Value="#61A7FF" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="34" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Width="28" Height="28" Background="#080B10" CornerRadius="3" ClipToBounds="True">
+                                                                    <Image Source="{Binding Preview}" Stretch="Uniform" />
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                                    <TextBlock Text="{Binding ChannelName}" FontSize="10" FontWeight="SemiBold" />
+                                                                    <TextBlock Text="{Binding DisplayName}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Expander>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
                 </DockPanel>
             </Border>
-            <Grid Grid.Column="1" Margin="0,0,12,0">
+            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#283344" ShowsPreview="True" ResizeBehavior="PreviousAndNext" ToolTip="Drag to resize Imported Assets" />
+            <Grid Grid.Column="2" Margin="0,0,12,0">
                 <Border Background="#111722" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18" MouseLeftButtonDown="Workspace_MouseLeftButtonDown">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -315,7 +362,8 @@
                     </DockPanel>
                 </Border>
             </Grid>
-            <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
+            <GridSplitter Grid.Column="3" Width="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#283344" ShowsPreview="True" ResizeBehavior="PreviousAndNext" ToolTip="Drag to resize Properties" />
+            <Border Grid.Column="4" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="PROPERTIES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12" />

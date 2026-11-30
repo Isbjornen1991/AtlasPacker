@@ -9,6 +9,8 @@ namespace AtlasPacker.ViewModels;
 public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
 {
     private readonly Dictionary<TextureMapType, ImportedTextureViewModel> maps = [];
+    private bool isSelected;
+    private TextureMapType? selectedMapType;
 
     public ImportedTextureGroupViewModel(string id, string displayName, bool isAutomaticGroup)
     {
@@ -25,6 +27,25 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
 
     public bool IsAutomaticGroup { get; }
 
+    public bool IsSelected
+    {
+        get => isSelected;
+        internal set => SetField(ref isSelected, value);
+    }
+
+    public TextureMapType? SelectedMapType
+    {
+        get => selectedMapType;
+        internal set
+        {
+            if (selectedMapType != value)
+            {
+                SetField(ref selectedMapType, value);
+                OnPropertyChanged(nameof(MapItems));
+            }
+        }
+    }
+
     public IReadOnlyDictionary<TextureMapType, ImportedTextureViewModel> Maps => maps;
 
     public int Width => RepresentativeAsset?.Width ?? 0;
@@ -40,6 +61,11 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
     public BitmapSource? Preview => RepresentativeAsset?.Preview;
 
     public IEnumerable<ImportedTextureViewModel> Textures => maps.Values;
+
+    public IEnumerable<ImportedTextureMapViewModel> MapItems => maps
+        .OrderBy(pair => pair.Key)
+        .Select(pair => new ImportedTextureMapViewModel(this, pair.Key, pair.Value))
+        .ToArray();
 
     public bool ContainsSourcePath(string path) => maps.Values.Any(asset => string.Equals(asset.SourcePath, path, StringComparison.OrdinalIgnoreCase));
 
@@ -61,6 +87,22 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
         NotifyMapsChanged();
     }
 
+    public bool RemoveMap(TextureMapType mapType)
+    {
+        if (!maps.Remove(mapType))
+        {
+            return false;
+        }
+
+        if (SelectedMapType == mapType)
+        {
+            SelectedMapType = null;
+        }
+
+        NotifyMapsChanged();
+        return true;
+    }
+
     public void RemapSingleMap(TextureMapType mapType)
     {
         if (maps.Count != 1)
@@ -77,6 +119,7 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
     private void NotifyMapsChanged()
     {
         OnPropertyChanged(nameof(Maps));
+        OnPropertyChanged(nameof(MapItems));
         OnPropertyChanged(nameof(Width));
         OnPropertyChanged(nameof(Height));
         OnPropertyChanged(nameof(DimensionsLabel));
@@ -95,6 +138,17 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
         TextureMapType.AmbientOcclusion => "AO",
         _ => type.ToString()
     };
+
+    private void SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName);
+    }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {

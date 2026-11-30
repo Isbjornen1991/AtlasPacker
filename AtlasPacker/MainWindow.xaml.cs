@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     private const string AssetDragFormat = "AtlasPacker.AssetId";
     private const string SlotDragFormat = "AtlasPacker.SlotIndex";
     private Point dragStartPoint;
+    private bool synchronizingImportedSelection;
 
     public MainWindow()
     {
@@ -114,8 +115,7 @@ public partial class MainWindow : Window
             viewModel.ImportImages(dialog.FileNames);
             if (viewModel.SelectedAsset is not null)
             {
-                ImportedAssetsList.SelectedItems.Clear();
-                ImportedAssetsList.SelectedItems.Add(viewModel.SelectedAsset);
+                SetImportedListSelection([viewModel.SelectedAsset]);
                 ImportedAssetsList.ScrollIntoView(viewModel.SelectedAsset);
             }
         }
@@ -123,9 +123,90 @@ public partial class MainWindow : Window
 
     private void ImportedAssets_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (DataContext is MainWindowViewModel viewModel && sender is ListBox listBox)
+        if (!synchronizingImportedSelection && DataContext is MainWindowViewModel viewModel && sender is ListBox listBox)
         {
             viewModel.SetSelectedAssets(listBox.SelectedItems.OfType<ImportedTextureGroupViewModel>().Select(asset => asset.Id));
+        }
+    }
+
+    private void SetImportedListSelection(IEnumerable<ImportedTextureGroupViewModel> groups)
+    {
+        synchronizingImportedSelection = true;
+        try
+        {
+            ImportedAssetsList.SelectedItems.Clear();
+            foreach (var group in groups)
+            {
+                ImportedAssetsList.SelectedItems.Add(group);
+            }
+        }
+        finally
+        {
+            synchronizingImportedSelection = false;
+        }
+    }
+
+    private void ImportedMap_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ImportedTextureMapViewModel map
+            || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        viewModel.SelectImportedMap(map.Group.Id, map.MapType);
+        SetImportedListSelection([map.Group]);
+        ImportedAssetsList.ScrollIntoView(map.Group);
+    }
+
+    private void RemoveSelectedMapButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.RemoveSelectedImportedMap();
+        }
+    }
+
+    private void UngroupSelectedMapButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel || !viewModel.UngroupSelectedImportedMap())
+        {
+            return;
+        }
+
+        if (viewModel.SelectedAsset is { } selectedAsset)
+        {
+            SetImportedListSelection([selectedAsset]);
+            ImportedAssetsList.ScrollIntoView(selectedAsset);
+        }
+    }
+
+    private void ReplaceSelectedMapButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Replace selected texture map",
+            Filter = "Image files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.tga)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.tga|All files (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            viewModel.ReplaceSelectedImportedMap(dialog.FileName);
+        }
+    }
+
+    private void ReimportSelectedMapButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ReimportSelectedImportedMap();
         }
     }
 
@@ -168,8 +249,7 @@ public partial class MainWindow : Window
 
         if (viewModel.SelectedAsset is not null)
         {
-            ImportedAssetsList.SelectedItems.Clear();
-            ImportedAssetsList.SelectedItems.Add(viewModel.SelectedAsset);
+            SetImportedListSelection([viewModel.SelectedAsset]);
             ImportedAssetsList.ScrollIntoView(viewModel.SelectedAsset);
         }
     }
@@ -238,11 +318,28 @@ public partial class MainWindow : Window
     private void ImportedAssets_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         dragStartPoint = e.GetPosition(null);
+        if (FindVisualAncestor<CheckBox>(e.OriginalSource as DependencyObject) is not { DataContext: ImportedTextureGroupViewModel group }
+            || sender is not ListBox listBox
+            || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var selectedIds = viewModel.SelectedAssetIds.ToHashSet(StringComparer.Ordinal);
+        if (!selectedIds.Add(group.Id))
+        {
+            selectedIds.Remove(group.Id);
+        }
+
+        viewModel.SetSelectedAssets(selectedIds);
+        SetImportedListSelection(viewModel.ImportedAssets.Where(asset => selectedIds.Contains(asset.Id)));
+        e.Handled = true;
     }
 
     private void ImportedAssets_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || sender is not ListBox listBox)
+        if (e.LeftButton != MouseButtonState.Pressed || sender is not ListBox listBox
+            || FindVisualAncestor<CheckBox>(e.OriginalSource as DependencyObject) is not null)
         {
             return;
         }
