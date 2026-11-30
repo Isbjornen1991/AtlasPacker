@@ -12,6 +12,8 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     private bool isSelected;
     private string? assetLabel;
     private BitmapSource? preview;
+    private bool isDisplayMapMissing;
+    private string? displayMapMissingLabel;
     private int atlasWidth;
     private int atlasHeight;
     private int horizontalSlots;
@@ -42,6 +44,10 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     public string AssetLabel => slot.IsOccupied ? assetLabel ?? Path.GetFileName(slot.AssetId) : "Empty";
 
     public BitmapSource? Preview => preview;
+
+    public bool IsDisplayMapMissing => isDisplayMapMissing;
+
+    public string? DisplayMapMissingLabel => displayMapMissingLabel;
 
     public string LockLabel => slot.IsLocked ? "LOCKED" : "UNLOCKED";
 
@@ -197,15 +203,22 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         UpdateCellMetrics();
     }
 
-    public void Refresh(ImportedTextureGroupViewModel? asset = null)
+    public void Refresh(ImportedTextureGroupViewModel? asset = null, TextureMapType? displayMapType = null)
     {
         assetLabel = asset?.DisplayName;
-        preview = asset?.Preview;
-        imageSourceWidth = asset?.Width ?? 0;
-        imageSourceHeight = asset?.Height ?? 0;
+        var displayedTexture = displayMapType is TextureMapType mapType
+            ? asset?.Maps.GetValueOrDefault(mapType)
+            : asset?.Textures.FirstOrDefault();
+        preview = displayedTexture?.Preview;
+        imageSourceWidth = displayedTexture?.Width ?? 0;
+        imageSourceHeight = displayedTexture?.Height ?? 0;
+        isDisplayMapMissing = asset is not null && displayMapType is TextureMapType requestedMap && displayedTexture is null;
+        displayMapMissingLabel = isDisplayMapMissing ? $"NO {FormatMapName(displayMapType!.Value).ToUpperInvariant()} MAP" : null;
         UpdateImageMetrics();
         OnPropertyChanged(nameof(AssetLabel));
         OnPropertyChanged(nameof(Preview));
+        OnPropertyChanged(nameof(IsDisplayMapMissing));
+        OnPropertyChanged(nameof(DisplayMapMissingLabel));
         OnPropertyChanged(nameof(LockLabel));
         OnPropertyChanged(nameof(LockIcon));
         OnPropertyChanged(nameof(IsOccupied));
@@ -267,6 +280,13 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(TransformHandleLeft));
         OnPropertyChanged(nameof(TransformHandleTop));
     }
+
+    private static string FormatMapName(TextureMapType mapType) => mapType switch
+    {
+        TextureMapType.BaseColor => "Base Color",
+        TextureMapType.AmbientOcclusion => "Ambient Occlusion",
+        _ => mapType.ToString()
+    };
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {

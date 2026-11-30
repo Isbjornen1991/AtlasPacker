@@ -170,12 +170,12 @@
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="IMPORTED ASSETS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
                         <TextBlock Text="{Binding SelectedImportedAssetCount, StringFormat='{}{0} selected'}" FontSize="10" FontWeight="SemiBold" Foreground="#61A7FF" Margin="0,5,0,0" />
-                        <TextBlock Text="Import images, then Ctrl-click to select maps to group." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,12" />
+                        <TextBlock Text="Import maps together by filename, or combine selected images and assign channels. Drag a single map onto an occupied slot to add it to the currently viewed channel." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,12" />
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                         <Button Content="Import images…" Click="ImportImagesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
                         <Button Content="Add selected to grid" Command="{Binding AddSelectedAssetsToGridCommand}" Background="#1E4168" BorderBrush="#35699F" />
-                        <Button Content="Combine selected texture set" Click="GroupSelectedAssetsButton_Click" ToolTip="Manually combine selected imported images into one logical texture set, for example base color plus roughness and metallic maps." />
+                        <Button Content="Combine selected texture set" Click="GroupSelectedAssetsButton_Click" ToolTip="Combine selected images into one texture set. Unrecognized filenames prompt for a channel assignment." />
                         <Button Content="Remove selected" Command="{Binding RemoveAssetCommand}" />
                     </StackPanel>
                     <ListBox x:Name="ImportedAssetsList" ItemsSource="{Binding ImportedAssets}" SelectionMode="Extended" SelectionChanged="ImportedAssets_SelectionChanged" Background="Transparent" BorderThickness="0" Foreground="#E5EAF1" PreviewMouseLeftButtonDown="ImportedAssets_PreviewMouseLeftButtonDown" PreviewMouseMove="ImportedAssets_PreviewMouseMove">
@@ -226,6 +226,10 @@
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                             <TextBlock Text="WORKSPACE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="View channel" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox Width="142" ItemsSource="{Binding DisplayChannels}" SelectedItem="{Binding SelectedDisplayChannel}" ToolTip="Choose the texture map shown in the workspace" />
+                            </StackPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding UsedSlotCount, StringFormat='Used: {0}'}" FontSize="11" Foreground="#61A7FF" Margin="0,0,12,0" HorizontalAlignment="Right" />
                             <TextBlock DockPanel.Dock="Right" Text="{Binding AvailableSlotCount, StringFormat='Available: {0}'}" FontSize="11" Foreground="#8D9AAF" Margin="0,0,12,0" HorizontalAlignment="Right" />
                             <TextBlock DockPanel.Dock="Right" Text="{Binding LockedSlotCount, StringFormat='Locked: {0}'}" FontSize="11" Foreground="#D9A441" Margin="0,0,12,0" HorizontalAlignment="Right" />
@@ -253,6 +257,7 @@
                                                 <Image Source="{Binding Preview}" Width="{Binding ImageWidth}" Height="{Binding ImageHeight}" Canvas.Left="{Binding ImageOffsetLeft}" Canvas.Top="{Binding ImageOffsetTop}" Stretch="Fill" />
                                                 <primitives:Thumb x:Name="TransformHandle" Width="14" Height="14" Canvas.Left="{Binding TransformHandleLeft}" Canvas.Top="{Binding TransformHandleTop}" DragDelta="TransformHandle_DragDelta" Cursor="SizeNWSE" Background="#61A7FF" BorderBrush="White" BorderThickness="1" Visibility="Collapsed" />
                                             </Canvas>
+                                            <TextBlock Text="{Binding DisplayMapMissingLabel}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="10" FontWeight="Bold" Foreground="#D7DFEA" Background="#B810151D" Padding="5,3" IsHitTestVisible="False" Visibility="{Binding IsDisplayMapMissing, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             <Border VerticalAlignment="Top" HorizontalAlignment="Left" Background="#B810151D" Padding="5,3" CornerRadius="0,0,4,0" IsHitTestVisible="False">
                                                 <TextBlock Text="{Binding SlotLabel}" FontSize="10" FontWeight="Bold" Foreground="#D7DFEA" />
                                             </Border>
@@ -292,6 +297,9 @@
                                                 </MultiDataTrigger.Conditions>
                                                 <Setter TargetName="TransformHandle" Property="Visibility" Value="Visible" />
                                             </MultiDataTrigger>
+                                            <DataTrigger Binding="{Binding IsDisplayMapMissing}" Value="True">
+                                                <Setter TargetName="TransformHandle" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding IsLocked}" Value="True">
                                                 <Setter TargetName="CellBorder" Property="BorderBrush" Value="#D9A441" />
                                             </DataTrigger>

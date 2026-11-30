@@ -51,13 +51,37 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
         }
 
         maps.Add(mapType, texture);
+        NotifyMapsChanged();
+        return true;
+    }
+
+    public void SetMap(TextureMapType mapType, ImportedTextureViewModel texture)
+    {
+        maps[mapType] = texture;
+        NotifyMapsChanged();
+    }
+
+    public void RemapSingleMap(TextureMapType mapType)
+    {
+        if (maps.Count != 1)
+        {
+            throw new InvalidOperationException("Only a single-map texture set can be remapped.");
+        }
+
+        var texture = maps.Values.Single();
+        maps.Clear();
+        maps.Add(mapType, texture);
+        NotifyMapsChanged();
+    }
+
+    private void NotifyMapsChanged()
+    {
         OnPropertyChanged(nameof(Maps));
         OnPropertyChanged(nameof(Width));
         OnPropertyChanged(nameof(Height));
         OnPropertyChanged(nameof(DimensionsLabel));
         OnPropertyChanged(nameof(MapSummary));
         OnPropertyChanged(nameof(Preview));
-        return true;
     }
 
     private ImportedTextureViewModel? RepresentativeAsset =>

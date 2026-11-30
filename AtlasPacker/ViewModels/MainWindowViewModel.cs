@@ -27,6 +27,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string? selectedAssetId;
     private IReadOnlyList<string> selectedAssetIds = [];
     private bool isDragReorderMode;
+    private string selectedDisplayChannel = "Base Color";
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
 
@@ -36,6 +37,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         ImportedAssets = new ObservableCollection<ImportedTextureGroupViewModel>();
         UpdateCanvasLayout();
         AtlasResolutions = [256, 512, 1024, 2048, 4096];
+        DisplayChannels = ["Base Color", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Alpha"];
         ExportPresets =
         [
             new ExportPresetOption("Separate map atlases", null),
@@ -69,6 +71,20 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public ObservableCollection<ImportedTextureGroupViewModel> ImportedAssets { get; }
 
     public IReadOnlyList<int> AtlasResolutions { get; }
+
+    public IReadOnlyList<string> DisplayChannels { get; }
+
+    public string SelectedDisplayChannel
+    {
+        get => selectedDisplayChannel;
+        set
+        {
+            if (DisplayChannels.Contains(value, StringComparer.Ordinal) && SetField(ref selectedDisplayChannel, value))
+            {
+                RefreshSlotPreviews();
+            }
+        }
+    }
 
     public IReadOnlyList<ExportPresetOption> ExportPresets { get; }
 
@@ -548,7 +564,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             var slotViewModel = new AtlasSlotViewModel(slot);
             slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
             slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
-            slotViewModel.Refresh(ImportedAssets.FirstOrDefault(group => string.Equals(group.Id, slot.AssetId, StringComparison.Ordinal)));
+            slotViewModel.Refresh(ImportedAssets.FirstOrDefault(group => string.Equals(group.Id, slot.AssetId, StringComparison.Ordinal)), GetSelectedDisplayMapType());
             Slots.Add(slotViewModel);
         }
 
@@ -616,6 +632,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                     if (existingGroup is not null && existingGroup.TryAdd(mapType, texture))
                     {
                         selectedGroup = existingGroup;
+                        RefreshSlotsForAsset(existingGroup.Id);
                         groupedCount++;
                     }
                     else if (existingGroup is not null)
@@ -710,7 +727,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         return placedSlots.Count;
     }
 
-    public bool GroupSelectedAssets(IEnumerable<string> assetIds)
+    public bool GroupSelectedAssets(
+        IEnumerable<string> assetIds,
+        IReadOnlyDictionary<string, TextureMapType>? mapAssignments = null)
     {
         var groups = assetIds
             .Select(id => ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, id, StringComparison.Ordinal)))
@@ -731,13 +750,21 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return false;
         }
 
-        var duplicateMap = groups
-            .SelectMany(group => group.Maps.Keys)
-            .GroupBy(mapType => mapType)
+        var assignedMaps = groups
+            .SelectMany(group => group.Maps.Select(pair => new
+            {
+                Texture = pair.Value,
+                MapType = mapAssignments is not null && mapAssignments.TryGetValue(pair.Value.SourcePath, out var assignedMap)
+                    ? assignedMap
+                    : pair.Key
+            }))
+            .ToArray();
+        var duplicateMap = assignedMaps
+            .GroupBy(item => item.MapType)
             .FirstOrDefault(mapGroup => mapGroup.Count() > 1);
         if (duplicateMap is not null)
         {
-            StatusMessage = $"These assets contain more than one {duplicateMap.Key} map. Resolve the duplicate before grouping.";
+            StatusMessage = $"These assets contain more than one {duplicateMap.Key} map. Assign each image to a unique channel.";
             return false;
         }
 
@@ -745,12 +772,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var sameName = groups.All(group => string.Equals(group.DisplayName, groups[0].DisplayName, StringComparison.OrdinalIgnoreCase));
         var displayName = sameName ? groups[0].DisplayName : $"Combined {groups[0].DisplayName}";
         var combined = new ImportedTextureGroupViewModel($"manual:{Guid.NewGuid():N}", displayName, false);
-        foreach (var group in groups)
+        foreach (var item in assignedMaps)
         {
-            foreach (var (mapType, texture) in group.Maps)
-            {
-                combined.TryAdd(mapType, texture);
-            }
+            combined.TryAdd(item.MapType, item.Texture);
         }
 
         foreach (var group in groups.OrderByDescending(ImportedAssets.IndexOf))
@@ -1122,10 +1146,42 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return MoveSlot(sourceSlot.Index, targetIndex);
         }
 
-        var targetWasOccupied = atlasGrid.Slots[targetIndex].IsOccupied;
-        var placed = targetWasOccupied
-            ? atlasGrid.TryReplace(assetId, targetIndex, out _)
-            : atlasGrid.TryPlace(assetId, targetIndex);
+        var targetSlot = atlasGrid.Slots[targetIndex];
+        if (targetSlot.IsOccupied)
+        {
+            var targetAsset = ImportedAssets.FirstOrDefault(importedAsset => string.Equals(importedAsset.Id, targetSlot.AssetId, StringComparison.Ordinal));
+            if (targetAsset is null)
+            {
+                StatusMessage = "The occupied slot references an unavailable texture set.";
+                return false;
+            }
+
+            var texturesToMerge = asset.Maps.Count == 1
+                ? new[] { new KeyValuePair<TextureMapType, ImportedTextureViewModel>(GetSelectedDisplayMapType(), asset.Maps.Values.Single()) }
+                : asset.Maps.ToArray();
+            foreach (var (mapType, texture) in texturesToMerge)
+            {
+                targetAsset.SetMap(mapType, texture);
+            }
+
+            RefreshSlot(targetIndex);
+            StatusMessage = $"Added or replaced {string.Join(", ", texturesToMerge.Select(pair => pair.Key))} channel(s) from {asset.DisplayName} in slot {targetIndex + 1}; other channels were preserved.";
+            return true;
+        }
+
+        if (atlasGrid.Slots[targetIndex].IsLocked)
+        {
+            StatusMessage = "That slot is locked. Unlock it before assigning an image.";
+            return false;
+        }
+
+        if (asset.Maps.Count == 1
+            && !TextureMapNameParser.TryParse(Path.GetFileName(asset.Maps.Values.Single().SourcePath), out _, out _))
+        {
+            asset.RemapSingleMap(GetSelectedDisplayMapType());
+        }
+
+        var placed = atlasGrid.TryPlace(assetId, targetIndex);
         if (!placed)
         {
             StatusMessage = atlasGrid.Slots[targetIndex].IsLocked
@@ -1134,11 +1190,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return false;
         }
 
-        Slots[targetIndex].Refresh(asset);
+        Slots[targetIndex].Refresh(asset, GetSelectedDisplayMapType());
         SelectSlot(Slots[targetIndex]);
-        StatusMessage = targetWasOccupied
-            ? $"Replaced the image in slot {targetIndex + 1} with {asset.DisplayName}."
-            : $"Assigned {asset.DisplayName} to slot {targetIndex + 1}.";
+        StatusMessage = $"Assigned {asset.DisplayName} to slot {targetIndex + 1}.";
         return true;
     }
 
@@ -1171,8 +1225,35 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         var assetId = atlasGrid.Slots[slotIndex].AssetId;
         var asset = ImportedAssets.FirstOrDefault(importedAsset => string.Equals(importedAsset.Id, assetId, StringComparison.Ordinal));
-        Slots[slotIndex].Refresh(asset);
+        Slots[slotIndex].Refresh(asset, GetSelectedDisplayMapType());
     }
+
+    private void RefreshSlotsForAsset(string assetId)
+    {
+        foreach (var slot in atlasGrid.Slots.Where(slot => string.Equals(slot.AssetId, assetId, StringComparison.Ordinal)))
+        {
+            RefreshSlot(slot.Index);
+        }
+    }
+
+    private void RefreshSlotPreviews()
+    {
+        foreach (var slot in atlasGrid.Slots)
+        {
+            RefreshSlot(slot.Index);
+        }
+    }
+
+    private TextureMapType GetSelectedDisplayMapType() => SelectedDisplayChannel switch
+    {
+        "Base Color" => TextureMapType.BaseColor,
+        "Normal" => TextureMapType.Normal,
+        "Roughness" => TextureMapType.Roughness,
+        "Metallic" => TextureMapType.Metallic,
+        "Ambient Occlusion" => TextureMapType.AmbientOcclusion,
+        "Alpha" => TextureMapType.Alpha,
+        _ => throw new InvalidOperationException($"Unsupported display channel '{SelectedDisplayChannel}'.")
+    };
 
     private void ToggleSelectedSlotLock()
     {
@@ -1213,7 +1294,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         atlasGrid.SetSlotLocked(selectedSlot.Index, shouldLock);
         var assetId = atlasGrid.Slots[selectedSlot.Index].AssetId;
         var asset = ImportedAssets.FirstOrDefault(importedAsset => string.Equals(importedAsset.Id, assetId, StringComparison.Ordinal));
-        selectedSlot.Refresh(asset);
+        selectedSlot.Refresh(asset, GetSelectedDisplayMapType());
         StatusMessage = shouldLock
             ? $"Slot {selectedSlot.Index + 1} is locked in place."
             : $"Slot {selectedSlot.Index + 1} is unlocked.";
@@ -1307,7 +1388,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             var slotViewModel = new AtlasSlotViewModel(slot);
             slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
             slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
-            slotViewModel.Refresh(ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal)));
+            slotViewModel.Refresh(ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal)), GetSelectedDisplayMapType());
             Slots.Add(slotViewModel);
         }
 

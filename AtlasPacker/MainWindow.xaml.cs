@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using AtlasCore;
 using AtlasPacker.ViewModels;
 
 namespace AtlasPacker;
@@ -130,7 +131,37 @@ public partial class MainWindow : Window
 
     private void GroupSelectedAssetsButton_Click(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel viewModel || !viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds))
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var selectedIds = viewModel.SelectedAssetIds.ToHashSet(StringComparer.Ordinal);
+        var selectedGroups = viewModel.ImportedAssets.Where(group => selectedIds.Contains(group.Id)).ToArray();
+        var textures = selectedGroups.SelectMany(group => group.Textures).DistinctBy(texture => texture.SourcePath).ToArray();
+        if (textures.Length < 2)
+        {
+            viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds);
+            return;
+        }
+
+        var detectedChannels = textures
+            .Select(texture => AtlasCore.TextureMapNameParser.TryParse(Path.GetFileName(texture.SourcePath), out _, out var mapType)
+                ? (Texture: texture, MapType: (TextureMapType?)mapType)
+                : (Texture: texture, MapType: (TextureMapType?)null))
+            .ToArray();
+        var needsChannelAssignment = detectedChannels.Any(item => item.MapType is null)
+            || detectedChannels.Where(item => item.MapType.HasValue).GroupBy(item => item.MapType).Any(group => group.Count() > 1);
+        if (needsChannelAssignment)
+        {
+            var dialog = new TextureMapAssignmentDialog(textures) { Owner = this };
+            if (dialog.ShowDialog() != true
+                || !viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds, dialog.GetAssignments()))
+            {
+                return;
+            }
+        }
+        else if (!viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds))
         {
             return;
         }
