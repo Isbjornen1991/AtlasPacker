@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="../AtlasCore.Tests/AtlasCore.Tests.csproj" />
+  <Project Path="../AtlasCore/AtlasCore.csproj" />
+  <Project Path="AtlasPacker.csproj" />
+</Solution>

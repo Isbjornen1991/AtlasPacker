@@ -1,0 +1,334 @@
+﻿<Window x:Class="AtlasPacker.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
+        mc:Ignorable="d"
+        Title="AtlasPacker" Height="820" Width="1400" MinHeight="640" MinWidth="1000"
+        Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <SolidColorBrush x:Key="PanelBrush" Color="#171E29" />
+        <SolidColorBrush x:Key="PanelBorderBrush" Color="#283344" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#8D9AAF" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#61A7FF" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="Background" Value="#263448" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#34465F" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,4,8,4" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Margin" Value="0,4,8,4" />
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="Padding" Value="6,4" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0" Margin="0,0,0,18">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="ATLASPACKER" FontSize="22" FontWeight="Bold" />
+                <TextBlock Text="Texture atlas workspace" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,3,0,0" />
+            </StackPanel>
+            <Border DockPanel.Dock="Right" Background="#302A1C" BorderBrush="#68552B" BorderThickness="1" CornerRadius="12" Padding="10,5" VerticalAlignment="Center">
+                <TextBlock Text="EARLY PROTOTYPE" Foreground="#F3C96A" FontSize="10" FontWeight="SemiBold" />
+            </Border>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="260" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,12,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="IMPORTED ASSETS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="Import images, then Ctrl-click to select maps to group." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,7,0,12" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <Button Content="Import images…" Click="ImportImagesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Add selected to grid" Command="{Binding AddSelectedAssetsToGridCommand}" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Group selected maps" Click="GroupSelectedAssetsButton_Click" />
+                        <Button Content="Remove selected" Command="{Binding RemoveAssetCommand}" />
+                    </StackPanel>
+                    <ListBox x:Name="ImportedAssetsList" ItemsSource="{Binding ImportedAssets}" SelectionMode="Extended" SelectionChanged="ImportedAssets_SelectionChanged" Background="Transparent" BorderThickness="0" Foreground="#E5EAF1" PreviewMouseLeftButtonDown="ImportedAssets_PreviewMouseLeftButtonDown" PreviewMouseMove="ImportedAssets_PreviewMouseMove">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="8,10" />
+                                <Setter Property="Margin" Value="0,2" />
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="Background" Value="#263D58" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="54" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="46" Height="46" Background="#10151D" CornerRadius="4" ClipToBounds="True">
+                                            <Image Source="{Binding Preview}" Stretch="Uniform" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding MapSummary}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                                            <TextBlock Text="{Binding DimensionsLabel}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                </DockPanel>
+            </Border>
+            <Grid Grid.Column="1" Margin="0,0,12,0">
+                <Border Background="#111722" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18" MouseLeftButtonDown="Workspace_MouseLeftButtonDown">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <TextBlock Text="WORKSPACE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock DockPanel.Dock="Right" Text="Atlas preview · images are clipped to their grid cells" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                        </DockPanel>
+                        <Viewbox Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ItemsControl ItemsSource="{Binding Slots}" Width="{Binding AtlasWidth}" Height="{Binding AtlasHeight}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas Width="{Binding DataContext.AtlasWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding DataContext.AtlasHeight, RelativeSource={RelativeSource AncestorType=Window}}" Background="#161D28" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="Canvas.Left" Value="{Binding CellLeft}" />
+                                        <Setter Property="Canvas.Top" Value="{Binding CellTop}" />
+                                        <Setter Property="Width" Value="{Binding CellWidth}" />
+                                        <Setter Property="Height" Value="{Binding CellHeight}" />
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Background="Transparent" AllowDrop="True" ClipToBounds="True" PreviewMouseLeftButtonDown="Slot_PreviewMouseLeftButtonDown" PreviewMouseMove="Slot_PreviewMouseMove" DragOver="Slot_DragOver" Drop="Slot_Drop">
+                                            <Border x:Name="CellBorder" Background="#161D28" BorderBrush="#526176" BorderThickness="1" IsHitTestVisible="False" />
+                                            <Canvas Width="{Binding CellWidth}" Height="{Binding CellHeight}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True">
+                                                <Image Source="{Binding Preview}" Width="{Binding ImageWidth}" Height="{Binding ImageHeight}" Canvas.Left="{Binding ImageOffsetLeft}" Canvas.Top="{Binding ImageOffsetTop}" Stretch="Fill" />
+                                                <primitives:Thumb x:Name="TransformHandle" Width="14" Height="14" Canvas.Left="{Binding TransformHandleLeft}" Canvas.Top="{Binding TransformHandleTop}" DragDelta="TransformHandle_DragDelta" Cursor="SizeNWSE" Background="#61A7FF" BorderBrush="White" BorderThickness="1" Visibility="Collapsed" />
+                                            </Canvas>
+                                            <Border VerticalAlignment="Top" HorizontalAlignment="Left" Background="#B810151D" Padding="5,3" CornerRadius="0,0,4,0" IsHitTestVisible="False">
+                                                <TextBlock Text="{Binding SlotLabel}" FontSize="10" FontWeight="Bold" Foreground="#D7DFEA" />
+                                            </Border>
+                                            <Button Tag="SlotLockControl" VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#D010151D" BorderBrush="#58677B" Padding="5,2" Margin="0" FontSize="13" Cursor="Hand" ToolTip="Lock or unlock this slot" Click="SlotLockButton_Click">
+                                                <TextBlock Text="{Binding LockIcon}" Foreground="#F3C96A" />
+                                            </Button>
+                                            <Grid x:Name="MoveControls" Visibility="Collapsed">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding DataContext.MoveSelectedSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="Up" Style="{StaticResource {x:Type Button}}" Padding="4,1" Margin="2" FontSize="12" Opacity="0.92" IsHitTestVisible="True" />
+                                                <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding DataContext.MoveSelectedSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="Left" Style="{StaticResource {x:Type Button}}" Padding="4,1" Margin="2" FontSize="12" Opacity="0.92" IsHitTestVisible="True" VerticalAlignment="Center" />
+                                                <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding DataContext.MoveSelectedSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="Right" Style="{StaticResource {x:Type Button}}" Padding="4,1" Margin="2" FontSize="12" Opacity="0.92" IsHitTestVisible="True" VerticalAlignment="Center" />
+                                                <Button Grid.Row="2" Grid.Column="1" Content="↓" Command="{Binding DataContext.MoveSelectedSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="Down" Style="{StaticResource {x:Type Button}}" Padding="4,1" Margin="2" FontSize="12" Opacity="0.92" IsHitTestVisible="True" />
+                                            </Grid>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsSelected}" Value="True" />
+                                                    <Condition Binding="{Binding IsOccupied}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="MoveControls" Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsSelected}" Value="True" />
+                                                    <Condition Binding="{Binding IsOccupied}" Value="True" />
+                                                    <Condition Binding="{Binding IsLocked}" Value="False" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="TransformHandle" Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                            <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                                                <Setter TargetName="CellBorder" Property="BorderBrush" Value="#D9A441" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter TargetName="CellBorder" Property="BorderBrush" Value="#61A7FF" />
+                                                <Setter TargetName="CellBorder" Property="BorderThickness" Value="3" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Viewbox>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="PROPERTIES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12" />
+                        <StackPanel Visibility="{Binding IsProjectSettingsSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="PROJECT SETTINGS" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <TextBlock Text="Grid columns × rows" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox Width="58" Text="{Binding HorizontalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Columns" />
+                                <TextBlock Text="×" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <TextBox Width="58" Text="{Binding VerticalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Rows" />
+                            </StackPanel>
+                            <TextBlock Text="Atlas resolution" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
+                            <StackPanel Orientation="Horizontal">
+                                <ComboBox Width="88" Background="#111722" Foreground="#E5EAF1" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasWidth}" />
+                                <TextBlock Text="×" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <ComboBox Width="88" Background="#111722" Foreground="#E5EAF1" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasHeight}" />
+                            </StackPanel>
+                            <Button Content="Apply atlas settings" Command="{Binding ApplyGridSettingsCommand}" Margin="0,8,0,4" />
+                            <TextBlock Text="Global image scale" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="48" />
+                                    <ColumnDefinition Width="14" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Minimum="10" Maximum="400" Value="{Binding GlobalScalePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Text="{Binding GlobalScalePercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <TextBlock Text="Multiplies each slot's individual scale." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="Click an empty area of the workspace to return to project settings." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,14,0,0" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding IsSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="Selected slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
+                            <TextBlock Text="{Binding SelectedSlotDescription}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="Reorder slot" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
+                            <Grid HorizontalAlignment="Left">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Up" Width="38" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Left" Width="38" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Margin="1" />
+                                <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Margin="1" />
+                            </Grid>
+                            <TextBlock Text="Position within slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,4" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="14" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="X" VerticalAlignment="Center" />
+                                <Slider Grid.Column="1" Minimum="-1" Maximum="1" Value="{Binding SelectedSlot.OffsetX, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Horizontal position relative to slot size" />
+                                <TextBox Grid.Column="2" Text="{Binding SelectedSlot.OffsetXPercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="14" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Y" VerticalAlignment="Center" />
+                                <Slider Grid.Column="1" Minimum="-1" Maximum="1" Value="{Binding SelectedSlot.OffsetY, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Vertical position relative to slot size" />
+                                <TextBox Grid.Column="2" Text="{Binding SelectedSlot.OffsetYPercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <TextBlock Text="Scale" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,2" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="46" />
+                                    <ColumnDefinition Width="14" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Minimum="0.1" Maximum="4" Value="{Binding SelectedSlot.Scale, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding SelectedSlot.IsOccupied}" ToolTip="Scale after automatic fit; values above 100% crop at slot edges" />
+                                <TextBox Grid.Column="1" Text="{Binding SelectedSlot.ScalePercent, StringFormat=F0, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding SelectedSlot.IsOccupied}" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <Button Content="Reset to centered fit" Command="{Binding ResetTransformCommand}" />
+                            <Button Content="Lock / unlock selected slot" Command="{Binding ToggleLockCommand}" />
+                            <Button Content="Clear selected slot" Command="{Binding ClearSlotCommand}" />
+                            <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                            <TextBlock Text="Selected imported asset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
+                            <TextBlock Text="{Binding SelectedAssetDescription}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,16,0,12" />
+                        <TextBlock Text="Export preset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding ExportPresets}" SelectedItem="{Binding SelectedExportPreset}" DisplayMemberPath="Name" />
+                        <Button Content="Export atlas PNGs…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Assign asset to selected slot" Command="{Binding AssignAssetCommand}" Background="#263448" BorderBrush="#354761" />
+                        <TextBlock Text="Separate maps or pack AO / roughness / metallic into an ORM atlas. Missing maps use engine-friendly fallback values." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,12,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" Background="#171E29" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,14,0,0">
+            <DockPanel>
+                <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding GridDescription}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="16,0,0,0" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

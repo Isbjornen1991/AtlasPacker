@@ -1,0 +1,289 @@
+﻿using Microsoft.Win32;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using AtlasPacker.ViewModels;
+
+namespace AtlasPacker;
+
+public partial class MainWindow : Window
+{
+    private const string AssetDragFormat = "AtlasPacker.AssetId";
+    private const string SlotDragFormat = "AtlasPacker.SlotIndex";
+    private Point dragStartPoint;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        DataContext = new MainWindowViewModel();
+    }
+
+    private void ImportImagesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import texture images",
+            Filter = "Image files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.tga)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.tga|All files (*.*)|*.*",
+            Multiselect = true,
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(this) == true && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ImportImages(dialog.FileNames);
+            if (viewModel.SelectedAsset is not null)
+            {
+                ImportedAssetsList.SelectedItems.Clear();
+                ImportedAssetsList.SelectedItems.Add(viewModel.SelectedAsset);
+                ImportedAssetsList.ScrollIntoView(viewModel.SelectedAsset);
+            }
+        }
+    }
+
+    private void ImportedAssets_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel && sender is ListBox listBox)
+        {
+            viewModel.SetSelectedAssets(listBox.SelectedItems.OfType<ImportedTextureGroupViewModel>().Select(asset => asset.Id));
+        }
+    }
+
+    private void GroupSelectedAssetsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel || !viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds))
+        {
+            return;
+        }
+
+        if (viewModel.SelectedAsset is not null)
+        {
+            ImportedAssetsList.SelectedItems.Clear();
+            ImportedAssetsList.SelectedItems.Add(viewModel.SelectedAsset);
+            ImportedAssetsList.ScrollIntoView(viewModel.SelectedAsset);
+        }
+    }
+
+    private void ExportAtlasesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Choose atlas output name and folder",
+            Filter = "PNG image (*.png)|*.png",
+            DefaultExt = ".png",
+            AddExtension = true,
+            OverwritePrompt = false,
+            FileName = "Atlas.png"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var outputPaths = viewModel.GetExportFilePaths(dialog.FileName);
+        var existingPaths = outputPaths.Where(File.Exists).ToArray();
+        if (existingPaths.Length > 0)
+        {
+            var fileList = string.Join(Environment.NewLine, existingPaths.Select(Path.GetFileName));
+            var response = MessageBox.Show(
+                this,
+                $"These atlas files already exist. Overwrite them?{Environment.NewLine}{Environment.NewLine}{fileList}",
+                "Confirm overwrite",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (response != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            viewModel.ExportAtlases(dialog.FileName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            MessageBox.Show(this, $"Could not export atlas images: {exception.Message}", "Export failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ImportedAssets_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        dragStartPoint = e.GetPosition(null);
+    }
+
+    private void ImportedAssets_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || sender is not ListBox listBox)
+        {
+            return;
+        }
+
+        var currentPosition = e.GetPosition(null);
+        if (!HasExceededDragThreshold(currentPosition))
+        {
+            return;
+        }
+
+        var asset = (e.OriginalSource as FrameworkElement)?.DataContext as ImportedTextureGroupViewModel;
+        if (asset is null)
+        {
+            return;
+        }
+
+        var data = new DataObject(AssetDragFormat, asset.Id);
+        DragDrop.DoDragDrop(listBox, data, DragDropEffects.Copy | DragDropEffects.Move);
+    }
+
+    private void Workspace_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(sender, e.OriginalSource) && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.SelectProjectSettings();
+        }
+    }
+
+    private void SlotLockButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is AtlasSlotViewModel slot && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ToggleSlotLock(slot.Index);
+        }
+    }
+
+    private void TransformHandle_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (sender is not Thumb thumb || thumb.DataContext is not AtlasSlotViewModel slot || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var widthDelta = slot.BaseImageWidth > 0 ? e.HorizontalChange / slot.BaseImageWidth : 0;
+        var heightDelta = slot.BaseImageHeight > 0 ? e.VerticalChange / slot.BaseImageHeight : 0;
+        var scaleDelta = (widthDelta + heightDelta) / 2;
+        viewModel.AdjustSlotScale(slot.Index, scaleDelta);
+    }
+
+    private void TransformTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is TextBox textBox)
+        {
+            textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            e.Handled = true;
+        }
+    }
+
+    private void Slot_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        dragStartPoint = e.GetPosition(null);
+        var originalSource = e.OriginalSource as DependencyObject;
+        if (FindVisualAncestor<Button>(originalSource) is not null || FindVisualAncestor<Thumb>(originalSource) is not null)
+        {
+            return;
+        }
+
+        if (sender is not FrameworkElement element || element.DataContext is not AtlasSlotViewModel slot || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        if (FindVisualAncestor<Image>(originalSource) is { Source: not null })
+        {
+            viewModel.SelectSlotCommand.Execute(slot);
+        }
+        else
+        {
+            viewModel.SelectProjectSettings();
+        }
+
+        e.Handled = true;
+    }
+
+    private static T? FindVisualAncestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        while (element is not null)
+        {
+            if (element is T ancestor)
+            {
+                return ancestor;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return null;
+    }
+
+    private void Slot_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || sender is not FrameworkElement element || element.DataContext is not AtlasSlotViewModel slot || !slot.IsOccupied || slot.IsLocked)
+        {
+            return;
+        }
+
+        if (FindVisualAncestor<Image>(e.OriginalSource as DependencyObject) is not { Source: not null })
+        {
+            return;
+        }
+
+        var currentPosition = e.GetPosition(null);
+        if (!HasExceededDragThreshold(currentPosition))
+        {
+            return;
+        }
+
+        var data = new DataObject(SlotDragFormat, slot.Index);
+        DragDrop.DoDragDrop(element, data, DragDropEffects.Move);
+    }
+
+    private void Slot_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(AssetDragFormat))
+        {
+            e.Effects = DragDropEffects.Copy;
+        }
+        else if (e.Data.GetDataPresent(SlotDragFormat))
+        {
+            e.Effects = DragDropEffects.Move;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+
+        e.Handled = true;
+    }
+
+    private void Slot_Drop(object sender, DragEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not AtlasSlotViewModel target || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        if (e.Data.GetDataPresent(AssetDragFormat) && e.Data.GetData(AssetDragFormat) is string assetId)
+        {
+            viewModel.PlaceAssetInSlot(assetId, target.Index);
+        }
+        else if (e.Data.GetDataPresent(SlotDragFormat) && e.Data.GetData(SlotDragFormat) is int sourceIndex)
+        {
+            viewModel.MoveSlot(sourceIndex, target.Index);
+        }
+
+        e.Handled = true;
+    }
+
+    private bool HasExceededDragThreshold(Point currentPosition)
+    {
+        return Math.Abs(currentPosition.X - dragStartPoint.X) >= SystemParameters.MinimumHorizontalDragDistance
+            || Math.Abs(currentPosition.Y - dragStartPoint.Y) >= SystemParameters.MinimumVerticalDragDistance;
+    }
+}

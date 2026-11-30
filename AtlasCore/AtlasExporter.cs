@@ -1,0 +1,209 @@
+namespace AtlasCore;
+
+public sealed class AtlasExporter
+{
+    public TexturePixelBuffer Compose(
+        AtlasGrid grid,
+        IReadOnlyDictionary<int, TexturePixelBuffer> slotImages,
+        IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
+        Rgba32? missingImageFallback = null,
+        double globalScale = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        ArgumentNullException.ThrowIfNull(slotImages);
+        if (!double.IsFinite(globalScale) || globalScale <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(globalScale), "Global scale must be greater than zero.");
+        }
+
+        var atlasPixels = new byte[checked(grid.AtlasWidth * grid.AtlasHeight * 4)];
+        foreach (var (slotIndex, source) in slotImages)
+        {
+            if (slotIndex < 0 || slotIndex >= grid.SlotCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(slotImages), $"Slot index {slotIndex} is outside the grid.");
+            }
+
+            ArgumentNullException.ThrowIfNull(source);
+            AlphaMaskBuffer? mask = null;
+            if (slotMasks is not null)
+            {
+                slotMasks.TryGetValue(slotIndex, out mask);
+            }
+
+            if (mask is not null && (mask.Width != source.Width || mask.Height != source.Height))
+            {
+                throw new ArgumentException($"Mask dimensions do not match the image in slot {slotIndex}.", nameof(slotMasks));
+            }
+
+            var column = slotIndex % grid.HorizontalSlots;
+            var row = slotIndex / grid.HorizontalSlots;
+            var left = column * grid.AtlasWidth / grid.HorizontalSlots;
+            var right = (column + 1) * grid.AtlasWidth / grid.HorizontalSlots;
+            var top = row * grid.AtlasHeight / grid.VerticalSlots;
+            var bottom = (row + 1) * grid.AtlasHeight / grid.VerticalSlots;
+            var slotWidth = right - left;
+            var slotHeight = bottom - top;
+
+            var fitScale = Math.Min(1.0, Math.Min((double)slotWidth / source.Width, (double)slotHeight / source.Height));
+            var imageScale = fitScale * grid.Slots[slotIndex].Scale * globalScale;
+            var drawWidth = Math.Max(1, (int)Math.Round(source.Width * imageScale, MidpointRounding.AwayFromZero));
+            var drawHeight = Math.Max(1, (int)Math.Round(source.Height * imageScale, MidpointRounding.AwayFromZero));
+            var imageLeft = left + ((slotWidth - drawWidth) / 2) + (int)Math.Round(grid.Slots[slotIndex].OffsetX * slotWidth, MidpointRounding.AwayFromZero);
+            var imageTop = top + ((slotHeight - drawHeight) / 2) + (int)Math.Round(grid.Slots[slotIndex].OffsetY * slotHeight, MidpointRounding.AwayFromZero);
+
+            DrawImage(source, mask, atlasPixels, grid.AtlasWidth, drawWidth, drawHeight, imageLeft, imageTop,
+                Math.Max(left, imageLeft), Math.Max(top, imageTop), Math.Min(right, imageLeft + drawWidth), Math.Min(bottom, imageTop + drawHeight));
+        }
+
+        if (missingImageFallback is Rgba32 fallback)
+        {
+            for (var slotIndex = 0; slotIndex < grid.SlotCount; slotIndex++)
+            {
+                if (!grid.Slots[slotIndex].IsOccupied || slotImages.ContainsKey(slotIndex))
+                {
+                    continue;
+                }
+
+                FillSlot(grid, atlasPixels, slotIndex, fallback);
+            }
+        }
+
+        return new TexturePixelBuffer(grid.AtlasWidth, grid.AtlasHeight, atlasPixels);
+    }
+
+    public TexturePixelBuffer ComposePackedChannels(
+        AtlasGrid grid,
+        IReadOnlyDictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>> slotMaps,
+        ExportTemplate template,
+        IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
+        double globalScale = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        ArgumentNullException.ThrowIfNull(slotMaps);
+        ArgumentNullException.ThrowIfNull(template);
+
+        var channelPacker = new ChannelPacker();
+        var packedSlots = new Dictionary<int, TexturePixelBuffer>();
+        foreach (var slot in grid.Slots.Where(slot => slot.IsOccupied))
+        {
+            if (!slotMaps.TryGetValue(slot.Index, out var maps) || maps.Count == 0)
+            {
+                continue;
+            }
+
+            var representative = maps.GetValueOrDefault(TextureMapType.BaseColor)
+                ?? maps.GetValueOrDefault(TextureMapType.Normal)
+                ?? maps.Values.First();
+            var width = representative.Width;
+            var height = representative.Height;
+            var scalarSources = new Dictionary<TextureMapType, byte[]>();
+            foreach (var mapType in template.ChannelMap.Values.Distinct())
+            {
+                if (maps.TryGetValue(mapType, out var map))
+                {
+                    scalarSources[mapType] = RasterizeScalarMap(map, width, height, channelPacker.FallbackValues[mapType]);
+                }
+            }
+
+            AlphaMaskBuffer? mask = null;
+            if (slotMasks is not null)
+            {
+                slotMasks.TryGetValue(slot.Index, out mask);
+            }
+
+            var packedBytes = channelPacker.Pack(width, height, template, scalarSources, mask);
+            packedSlots.Add(slot.Index, new TexturePixelBuffer(width, height, packedBytes));
+        }
+
+        return Compose(grid, packedSlots, globalScale: globalScale);
+    }
+
+    private static byte[] RasterizeScalarMap(TexturePixelBuffer source, int width, int height, byte fallback)
+    {
+        var output = new byte[checked(width * height)];
+        Array.Fill(output, fallback);
+        var scale = Math.Min(1.0, Math.Min((double)width / source.Width, (double)height / source.Height));
+        var drawWidth = Math.Max(1, Math.Min(width, (int)Math.Round(source.Width * scale, MidpointRounding.AwayFromZero)));
+        var drawHeight = Math.Max(1, Math.Min(height, (int)Math.Round(source.Height * scale, MidpointRounding.AwayFromZero)));
+        var offsetX = (width - drawWidth) / 2;
+        var offsetY = (height - drawHeight) / 2;
+        var sourcePixels = source.Pixels;
+
+        for (var y = 0; y < drawHeight; y++)
+        {
+            var sourceY = Math.Min(source.Height - 1, (int)((long)y * source.Height / drawHeight));
+            for (var x = 0; x < drawWidth; x++)
+            {
+                var sourceX = Math.Min(source.Width - 1, (int)((long)x * source.Width / drawWidth));
+                var sourceOffset = ((sourceY * source.Width) + sourceX) * 4;
+                output[((offsetY + y) * width) + offsetX + x] = sourcePixels[sourceOffset];
+            }
+        }
+
+        return output;
+    }
+
+    private static void FillSlot(AtlasGrid grid, byte[] destination, int slotIndex, Rgba32 color)
+    {
+        var column = slotIndex % grid.HorizontalSlots;
+        var row = slotIndex / grid.HorizontalSlots;
+        var left = column * grid.AtlasWidth / grid.HorizontalSlots;
+        var right = (column + 1) * grid.AtlasWidth / grid.HorizontalSlots;
+        var top = row * grid.AtlasHeight / grid.VerticalSlots;
+        var bottom = (row + 1) * grid.AtlasHeight / grid.VerticalSlots;
+
+        for (var y = top; y < bottom; y++)
+        {
+            for (var x = left; x < right; x++)
+            {
+                var offset = ((y * grid.AtlasWidth) + x) * 4;
+                destination[offset] = color.Red;
+                destination[offset + 1] = color.Green;
+                destination[offset + 2] = color.Blue;
+                destination[offset + 3] = color.Alpha;
+            }
+        }
+    }
+
+    private static void DrawImage(
+        TexturePixelBuffer source,
+        AlphaMaskBuffer? mask,
+        byte[] destination,
+        int destinationWidth,
+        int drawWidth,
+        int drawHeight,
+        int imageLeft,
+        int imageTop,
+        int clipLeft,
+        int clipTop,
+        int clipRight,
+        int clipBottom)
+    {
+        var sourcePixels = source.Pixels;
+        for (var y = clipTop; y < clipBottom; y++)
+        {
+            var localY = y - imageTop;
+            var sourceY = Math.Min(source.Height - 1, (int)((long)localY * source.Height / drawHeight));
+            for (var x = clipLeft; x < clipRight; x++)
+            {
+                var localX = x - imageLeft;
+                var sourceX = Math.Min(source.Width - 1, (int)((long)localX * source.Width / drawWidth));
+                var sourceOffset = ((sourceY * source.Width) + sourceX) * 4;
+                var destinationOffset = ((y * destinationWidth) + x) * 4;
+                destination[destinationOffset] = sourcePixels[sourceOffset];
+                destination[destinationOffset + 1] = sourcePixels[sourceOffset + 1];
+                destination[destinationOffset + 2] = sourcePixels[sourceOffset + 2];
+
+                var sourceAlpha = sourcePixels[sourceOffset + 3];
+                if (mask is not null)
+                {
+                    var maskValue = mask.GetValue(sourceX, sourceY);
+                    sourceAlpha = (byte)((sourceAlpha * maskValue + 127) / 255);
+                }
+
+                destination[destinationOffset + 3] = sourceAlpha;
+            }
+        }
+    }
+}
