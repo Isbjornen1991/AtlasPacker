@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Media;
@@ -24,6 +25,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string channelMode = "Multiple channels";
     private string? selectedAssetId;
     private IReadOnlyList<string> selectedAssetIds = [];
+    private bool isDragReorderMode;
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
 
@@ -183,6 +185,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public int SelectedSlotCount => selectedSlotIndexes.Count;
 
+    public bool IsDragReorderMode
+    {
+        get => isDragReorderMode;
+        set => SetField(ref isDragReorderMode, value);
+    }
+
     public double SharedScalePercent
     {
         get
@@ -205,6 +213,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SharedScaleDisplay));
+        }
+    }
+
+    public string SharedScaleDisplay
+    {
+        get => FormatSharedValue(selectedSlotIndexes.Select(index => Slots[index].ScalePercent));
+        set
+        {
+            if (double.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed))
+            {
+                SharedScalePercent = parsed;
+            }
         }
     }
 
@@ -230,6 +251,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SharedOffsetXDisplay));
+        }
+    }
+
+    public string SharedOffsetXDisplay
+    {
+        get => FormatSharedValue(selectedSlotIndexes.Select(index => Slots[index].OffsetXPercent));
+        set
+        {
+            if (double.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed))
+            {
+                SharedOffsetXPercent = parsed;
+            }
         }
     }
 
@@ -255,6 +289,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SharedOffsetYDisplay));
+        }
+    }
+
+    public string SharedOffsetYDisplay
+    {
+        get => FormatSharedValue(selectedSlotIndexes.Select(index => Slots[index].OffsetYPercent));
+        set
+        {
+            if (double.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed))
+            {
+                SharedOffsetYPercent = parsed;
+            }
         }
     }
 
@@ -1056,6 +1103,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         slot.Scale = Math.Clamp(slot.Scale + scaleDelta, 0.1, 4.0);
+        OnPropertyChanged(nameof(SharedScalePercent));
+        OnPropertyChanged(nameof(SharedScaleDisplay));
     }
 
     public void ToggleSlotLock(int slotIndex)
@@ -1080,15 +1129,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     private void ResetSelectedSlotTransform()
     {
-        if (SelectedSlot is not AtlasSlotViewModel selectedSlot || !selectedSlot.IsOccupied)
+        var resetSlots = selectedSlotIndexes
+            .Select(index => Slots[index])
+            .Where(slot => slot.IsOccupied && !slot.IsLocked)
+            .ToArray();
+        if (resetSlots.Length == 0)
         {
             return;
         }
 
-        selectedSlot.OffsetX = 0;
-        selectedSlot.OffsetY = 0;
-        selectedSlot.Scale = 1;
-        StatusMessage = $"Reset slot {selectedSlot.Index + 1} to centered fit.";
+        foreach (var slot in resetSlots)
+        {
+            slot.OffsetX = 0;
+            slot.OffsetY = 0;
+            slot.Scale = 1;
+        }
+
+        StatusMessage = resetSlots.Length == 1
+            ? $"Reset slot {resetSlots[0].Index + 1} to centered fit."
+            : $"Reset {resetSlots.Length} selected slots to centered fit.";
+        NotifySelectedSlotChanged();
     }
 
     private void ClearSelectedSlot()
@@ -1189,6 +1249,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
+    private static string FormatSharedValue(IEnumerable<double> values)
+    {
+        var selected = values.Distinct().Take(2).ToArray();
+        return selected.Length == 1 ? selected[0].ToString("F0", CultureInfo.CurrentCulture) : "Mixed";
+    }
+
     private void NotifySelectedSlotChanged()
     {
         OnPropertyChanged(nameof(SelectedSlot));
@@ -1197,8 +1263,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsSlotSelected));
         OnPropertyChanged(nameof(SelectedSlotCount));
         OnPropertyChanged(nameof(SharedScalePercent));
+        OnPropertyChanged(nameof(SharedScaleDisplay));
         OnPropertyChanged(nameof(SharedOffsetXPercent));
+        OnPropertyChanged(nameof(SharedOffsetXDisplay));
         OnPropertyChanged(nameof(SharedOffsetYPercent));
+        OnPropertyChanged(nameof(SharedOffsetYDisplay));
         OnPropertyChanged(nameof(UsedSlotCount));
         OnPropertyChanged(nameof(AvailableSlotCount));
         OnPropertyChanged(nameof(LockedSlotCount));

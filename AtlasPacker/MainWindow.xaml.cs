@@ -302,7 +302,9 @@ public partial class MainWindow : Window
 
     private void Slot_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || sender is not FrameworkElement element || element.DataContext is not AtlasSlotViewModel slot || !slot.IsOccupied || slot.IsLocked)
+        if (DataContext is not MainWindowViewModel viewModel || !viewModel.IsDragReorderMode
+            || e.LeftButton != MouseButtonState.Pressed || sender is not FrameworkElement element
+            || element.DataContext is not AtlasSlotViewModel slot || !slot.IsOccupied || slot.IsLocked)
         {
             return;
         }
@@ -328,7 +330,8 @@ public partial class MainWindow : Window
         {
             e.Effects = DragDropEffects.Copy;
         }
-        else if (e.Data.GetDataPresent(SlotDragFormat))
+        else if (e.Data.GetDataPresent(SlotDragFormat)
+            && DataContext is MainWindowViewModel viewModel && viewModel.IsDragReorderMode)
         {
             e.Effects = DragDropEffects.Move;
         }
@@ -351,7 +354,7 @@ public partial class MainWindow : Window
         {
             viewModel.PlaceAssetInSlot(assetId, target.Index);
         }
-        else if (e.Data.GetDataPresent(SlotDragFormat) && e.Data.GetData(SlotDragFormat) is int sourceIndex)
+        else if (viewModel.IsDragReorderMode && e.Data.GetDataPresent(SlotDragFormat) && e.Data.GetData(SlotDragFormat) is int sourceIndex)
         {
             viewModel.MoveSlot(sourceIndex, target.Index);
         }
