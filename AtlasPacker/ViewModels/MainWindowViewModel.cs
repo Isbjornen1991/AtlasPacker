@@ -185,6 +185,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public int SelectedSlotCount => selectedSlotIndexes.Count;
 
+    public bool IsSingleSlotSelected => selectedSlotIndexes.Count == 1;
+
     public bool IsDragReorderMode
     {
         get => isDragReorderMode;
@@ -1261,6 +1263,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SelectedSlotDescription));
         OnPropertyChanged(nameof(IsProjectSettingsSelected));
         OnPropertyChanged(nameof(IsSlotSelected));
+        OnPropertyChanged(nameof(IsSingleSlotSelected));
         OnPropertyChanged(nameof(SelectedSlotCount));
         OnPropertyChanged(nameof(SharedScalePercent));
         OnPropertyChanged(nameof(SharedScaleDisplay));

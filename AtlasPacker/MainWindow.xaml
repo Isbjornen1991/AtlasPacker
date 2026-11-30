@@ -346,24 +346,26 @@
                         </StackPanel>
                         <StackPanel Visibility="{Binding IsSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <TextBlock Text="{Binding SelectedSlotCount, StringFormat='{}{0} selected slot(s)'}" FontSize="12" Foreground="#61A7FF" Margin="0,0,0,5" />
-                            <TextBlock Text="{Binding SelectedSlotDescription}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Text="Reorder slot" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
-                            <Grid HorizontalAlignment="Left">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Up" Width="38" Height="30" Padding="2" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Left" Width="38" Height="38" Padding="2" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Height="30" Padding="2" Margin="1" />
-                                <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Height="38" Padding="2" Margin="1" />
-                            </Grid>
+                            <TextBlock Text="{Binding SelectedSlotDescription}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="Reorder slot" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
+                                <Grid HorizontalAlignment="Left">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Row="0" Grid.Column="1" Content="↑" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Up" Width="38" Height="30" Padding="2" Margin="1" />
+                                    <Button Grid.Row="1" Grid.Column="0" Content="←" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Left" Width="38" Height="38" Padding="2" Margin="1" />
+                                    <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Height="30" Padding="2" Margin="1" />
+                                    <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Height="38" Padding="2" Margin="1" />
+                                </Grid>
+                            </StackPanel>
                             <TextBlock Text="Position within slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,4" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -400,21 +402,25 @@
                                 <TextBox Grid.Column="1" Text="{Binding SharedScaleDisplay, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding IsSlotSelected}" HorizontalContentAlignment="Right" ToolTip="Shows Mixed when selected slots have different scales" />
                                 <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
-                            <Button Content="Reset to centered fit" Command="{Binding ResetTransformCommand}" />
-                            <Button Content="Lock / unlock selected slot" Command="{Binding ToggleLockCommand}" />
-                            <Button Content="Clear selected slot" Command="{Binding ClearSlotCommand}" />
-                            <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
-                            <TextBlock Text="Selected imported asset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
-                            <TextBlock Text="{Binding SelectedAssetDescription}" TextWrapping="Wrap" />
+                            <Button Content="Reset selected to centered fit" Command="{Binding ResetTransformCommand}" />
+                            <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Button Content="Lock / unlock selected slot" Command="{Binding ToggleLockCommand}" />
+                                <Button Content="Clear selected slot" Command="{Binding ClearSlotCommand}" />
+                                <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                                <TextBlock Text="Selected imported asset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
+                                <TextBlock Text="{Binding SelectedAssetDescription}" TextWrapping="Wrap" />
+                            </StackPanel>
                         </StackPanel>
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,16,0,12" />
                         <TextBlock Text="Export preset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding ExportPresets}" SelectedItem="{Binding SelectedExportPreset}" DisplayMemberPath="Name" />
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
-                        <TextBlock Text="PLACE ASSET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
-                        <Button Content="Assign asset to selected slot" Command="{Binding AssignAssetCommand}" Background="#263448" BorderBrush="#354761" />
-                        <TextBlock Text="Choose an imported asset, then assign it to the selected workspace slot." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,8,0,0" />
-                        <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                        <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="PLACE ASSET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
+                            <Button Content="Assign asset to selected slot" Command="{Binding AssignAssetCommand}" Background="#263448" BorderBrush="#354761" />
+                            <TextBlock Text="Choose an imported asset, then assign it to the selected workspace slot." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,8,0,0" />
+                            <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
+                        </StackPanel>
                         <TextBlock Text="EXPORT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
                         <Button Content="Export atlas PNGs…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
                     </StackPanel>
