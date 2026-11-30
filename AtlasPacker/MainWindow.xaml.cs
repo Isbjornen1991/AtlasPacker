@@ -94,7 +94,7 @@ public partial class MainWindow : Window
         var dialog = new NewProjectDialog { Owner = this };
         if (dialog.ShowDialog() == true && DataContext is MainWindowViewModel viewModel)
         {
-            viewModel.StartNewProject(dialog.AtlasWidth, dialog.AtlasHeight, dialog.HorizontalSlots, dialog.VerticalSlots, dialog.Engine, dialog.ChannelMode);
+            viewModel.StartNewProject(dialog.AtlasWidth, dialog.AtlasHeight, dialog.HorizontalSlots, dialog.VerticalSlots, dialog.Engine, dialog.ChannelMode, dialog.IsResolutionLocked);
         }
     }
 
@@ -152,12 +152,12 @@ public partial class MainWindow : Window
 
         var dialog = new SaveFileDialog
         {
-            Title = "Choose atlas output name and folder",
-            Filter = "PNG image (*.png)|*.png",
+            Title = "Choose atlas output name, format, and folder",
+            Filter = "PNG image (*.png)|*.png|Targa image (*.tga)|*.tga|Bitmap image (*.bmp)|*.bmp|JPEG image (*.jpg)|*.jpg|TIFF image (*.tif)|*.tif",
             DefaultExt = ".png",
             AddExtension = true,
             OverwritePrompt = false,
-            FileName = "Atlas.png"
+            FileName = "Atlas"
         };
 
         if (dialog.ShowDialog(this) != true)
@@ -165,7 +165,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        var outputPaths = viewModel.GetExportFilePaths(dialog.FileName);
+        var extensions = new[] { ".png", ".tga", ".bmp", ".jpg", ".tif" };
+        var outputPath = Path.ChangeExtension(dialog.FileName, extensions[dialog.FilterIndex - 1]);
+        IReadOnlyList<string> outputPaths;
+        try
+        {
+            outputPaths = viewModel.GetExportFilePaths(outputPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            MessageBox.Show(this, $"Could not prepare atlas export: {exception.Message}", "Export failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
         var existingPaths = outputPaths.Where(File.Exists).ToArray();
         if (existingPaths.Length > 0)
         {
@@ -184,7 +196,7 @@ public partial class MainWindow : Window
 
         try
         {
-            viewModel.ExportAtlases(dialog.FileName);
+            viewModel.ExportAtlases(outputPath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {

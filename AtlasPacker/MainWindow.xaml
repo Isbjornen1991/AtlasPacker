@@ -140,7 +140,7 @@
                 <MenuItem Header="Save Project..." Click="SaveProjectMenu_Click" />
                 <Separator />
                 <MenuItem Header="Import Images..." Click="ImportImagesButton_Click" />
-                <MenuItem Header="Export Atlas PNGs..." Click="ExportAtlasesButton_Click" />
+                <MenuItem Header="Export Atlas Images..." Click="ExportAtlasesButton_Click" />
                 <Separator />
                 <MenuItem Header="Exit" Click="ExitMenu_Click" />
             </MenuItem>
@@ -324,10 +324,11 @@
                                 <TextBox Width="58" Text="{Binding VerticalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Rows" />
                             </StackPanel>
                             <TextBlock Text="Atlas resolution" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
+                            <CheckBox Content="Lock resolution on both axes" IsChecked="{Binding IsResolutionLocked}" Margin="0,6,0,2" />
                             <StackPanel Orientation="Horizontal">
-                                <ComboBox Width="88" Background="#111722" Foreground="#E5EAF1" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasWidth}" />
+                                <ComboBox Width="88" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasWidth}" />
                                 <TextBlock Text="×" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                                <ComboBox Width="88" Background="#111722" Foreground="#E5EAF1" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasHeight}" />
+                                <ComboBox Width="88" ItemsSource="{Binding AtlasResolutions}" SelectedItem="{Binding AtlasHeight}" IsEnabled="{Binding IsResolutionUnlocked}" />
                             </StackPanel>
                             <Button Content="Apply atlas settings" Command="{Binding ApplyGridSettingsCommand}" Margin="0,8,0,4" />
                             <TextBlock Text="Global image scale" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,3" />
@@ -413,16 +414,16 @@
                         </StackPanel>
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,16,0,12" />
                         <TextBlock Text="Export preset" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding ExportPresets}" SelectedItem="{Binding SelectedExportPreset}" DisplayMemberPath="Name" />
+                        <ComboBox ItemsSource="{Binding ExportPresets}" SelectedItem="{Binding SelectedExportPreset}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
-                        <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <TextBlock Text="PLACE ASSET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
-                            <Button Content="Assign asset to selected slot" Command="{Binding AssignAssetCommand}" Background="#263448" BorderBrush="#354761" />
-                            <TextBlock Text="Choose an imported asset, then assign it to the selected workspace slot." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,8,0,0" />
-                            <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
-                        </StackPanel>
                         <TextBlock Text="EXPORT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
-                        <Button Content="Export atlas PNGs…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Export atlas images…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>

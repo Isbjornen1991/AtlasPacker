@@ -18,6 +18,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int verticalSlots = 4;
     private int atlasWidth = 1024;
     private int atlasHeight = 1024;
+    private bool isResolutionLocked = true;
     private double globalScalePercent = 100;
     private int? selectedSlotIndex;
     private readonly HashSet<int> selectedSlotIndexes = [];
@@ -47,7 +48,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         GroupSelectedAssetsCommand = new DelegateCommand(_ => GroupSelectedAssets(selectedAssetIds), _ => selectedAssetIds.Count > 1);
         AddSelectedAssetsToGridCommand = new DelegateCommand(_ => AddSelectedAssetsToGrid(), _ => selectedAssetIds.Count > 0);
         SelectSlotCommand = new DelegateCommand(SelectSlot);
-        AssignAssetCommand = new DelegateCommand(_ => AssignSelectedAsset(), _ => SelectedSlot is not null && SelectedAssetId is not null);
         ToggleLockCommand = new DelegateCommand(_ => ToggleSelectedSlotLock(), _ => SelectedSlot is not null);
         ClearSlotCommand = new DelegateCommand(_ => ClearSelectedSlot(), _ => SelectedSlot is { IsOccupied: true, IsLocked: false });
         ResetTransformCommand = new DelegateCommand(_ => ResetSelectedSlotTransform(), _ => SelectedSlot is { IsOccupied: true });
@@ -86,8 +86,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public DelegateCommand SelectSlotCommand { get; }
 
-    public DelegateCommand AssignAssetCommand { get; }
-
     public DelegateCommand ToggleLockCommand { get; }
 
     public DelegateCommand ClearSlotCommand { get; }
@@ -115,14 +113,45 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public int AtlasWidth
     {
         get => atlasWidth;
-        set => SetField(ref atlasWidth, value);
+        set
+        {
+            if (SetField(ref atlasWidth, value) && IsResolutionLocked && atlasHeight != value)
+            {
+                AtlasHeight = value;
+            }
+        }
     }
 
     public int AtlasHeight
     {
         get => atlasHeight;
-        set => SetField(ref atlasHeight, value);
+        set
+        {
+            if (SetField(ref atlasHeight, value) && IsResolutionLocked && atlasWidth != value)
+            {
+                AtlasWidth = value;
+            }
+        }
     }
+
+    public bool IsResolutionLocked
+    {
+        get => isResolutionLocked;
+        set
+        {
+            if (SetField(ref isResolutionLocked, value))
+            {
+                if (value && AtlasHeight != AtlasWidth)
+                {
+                    AtlasHeight = AtlasWidth;
+                }
+
+                OnPropertyChanged(nameof(IsResolutionUnlocked));
+            }
+        }
+    }
+
+    public bool IsResolutionUnlocked => !IsResolutionLocked;
 
     public double GlobalScalePercent
     {
@@ -317,7 +346,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             if (SetField(ref selectedAssetId, value))
             {
                 RemoveAssetCommand.NotifyCanExecuteChanged();
-                AssignAssetCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(SelectedAsset));
                 OnPropertyChanged(nameof(SelectedAssetDescription));
             }
@@ -344,13 +372,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public string GridDescription => $"{AtlasWidth} × {AtlasHeight} px   ·   {HorizontalSlots} × {VerticalSlots} slots   ·   {GetSlotSizeRange(AtlasWidth, HorizontalSlots)} × {GetSlotSizeRange(AtlasHeight, VerticalSlots)} px per slot";
 
-    public void StartNewProject(int width, int height, int columns, int rows, string engine, string channelMode)
+    public void StartNewProject(int width, int height, int columns, int rows, string engine, string channelMode, bool lockResolution = true)
     {
-        if (width is < 256 or > 4096 || height is < 256 or > 4096 || columns is < 1 or > 16 || rows is < 1 or > 16)
+        if (width is < 256 or > 4096 || height is < 256 or > 4096 || columns is < 1 or > 16 || rows is < 1 or > 16
+            || lockResolution && width != height)
         {
-            throw new ArgumentOutOfRangeException("New project settings are outside supported ranges.");
+            throw new ArgumentOutOfRangeException("New project settings are outside supported ranges or use different locked resolutions.");
         }
 
+        IsResolutionLocked = lockResolution;
         HorizontalSlots = columns;
         VerticalSlots = rows;
         AtlasWidth = width;
@@ -389,6 +419,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             AtlasWidth = AtlasWidth,
             AtlasHeight = AtlasHeight,
+            IsResolutionLocked = IsResolutionLocked,
             HorizontalSlots = HorizontalSlots,
             VerticalSlots = VerticalSlots,
             GlobalScalePercent = GlobalScalePercent,
@@ -502,6 +533,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         atlasGrid = stagedGrid;
+        IsResolutionLocked = project.IsResolutionLocked;
         HorizontalSlots = project.HorizontalSlots;
         VerticalSlots = project.VerticalSlots;
         AtlasWidth = project.AtlasWidth;
@@ -535,6 +567,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         if (project.AtlasWidth is < 256 or > 4096 || project.AtlasHeight is < 256 or > 4096
+            || project.IsResolutionLocked && project.AtlasWidth != project.AtlasHeight
             || project.HorizontalSlots is < 1 or > 16 || project.VerticalSlots is < 1 or > 16
             || !double.IsFinite(project.GlobalScalePercent) || project.GlobalScalePercent is < 10 or > 400
             || !EngineOptions.Values.Contains(project.EnginePreset, StringComparer.Ordinal)
@@ -748,6 +781,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             throw new ArgumentException("Export base path cannot be empty.", nameof(baseFilePath));
         }
 
+        var extension = GetExportExtension(baseFilePath);
         var packedMapTypes = SelectedExportPreset.Template?.ChannelMap.Values.ToHashSet() ?? new HashSet<TextureMapType>();
         var mapTypes = GetPlacedMapTypes()
             .Where(mapType => !packedMapTypes.Contains(mapType))
@@ -755,12 +789,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var directory = Path.GetDirectoryName(Path.GetFullPath(baseFilePath))!;
         var baseName = Path.GetFileNameWithoutExtension(baseFilePath);
         var paths = mapTypes
-            .Select(mapType => Path.Combine(directory, $"{baseName}_{mapType}.png"))
+            .Select(mapType => Path.Combine(directory, $"{baseName}_{mapType}{extension}"))
             .ToList();
 
         if (SelectedExportPreset.Template is ExportTemplate template && GetPlacedMapTypes().Any(packedMapTypes.Contains))
         {
-            paths.Add(Path.Combine(directory, template.CreateFileName(baseName)));
+            var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
+            paths.Add(Path.Combine(directory, $"{packedBaseName}{extension}"));
         }
 
         return paths;
@@ -781,6 +816,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var mapTypes = GetPlacedMapTypes().Where(mapType => !packedMapTypes.Contains(mapType));
         var directory = Path.GetDirectoryName(Path.GetFullPath(baseFilePath))!;
         var baseName = Path.GetFileNameWithoutExtension(baseFilePath);
+        var extension = GetExportExtension(baseFilePath);
 
         foreach (var mapType in mapTypes)
         {
@@ -805,8 +841,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             }
 
             var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100);
-            var outputPath = Path.Combine(directory, $"{baseName}_{mapType}.png");
-            WritePng(atlas, outputPath);
+            var outputPath = Path.Combine(directory, $"{baseName}_{mapType}{extension}");
+            WriteImage(atlas, outputPath);
             writtenPaths.Add(outputPath);
         }
 
@@ -831,12 +867,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             }
 
             var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100);
-            var packedOutputPath = Path.Combine(directory, template.CreateFileName(baseName));
-            WritePng(packedAtlas, packedOutputPath);
+            var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
+            var packedOutputPath = Path.Combine(directory, $"{packedBaseName}{extension}");
+            WriteImage(packedAtlas, packedOutputPath);
             writtenPaths.Add(packedOutputPath);
         }
 
-        StatusMessage = $"Exported {writtenPaths.Count} atlas image(s) to {directory}.";
+        StatusMessage = extension == ".jpg"
+            ? $"Exported {writtenPaths.Count} JPEG atlas image(s) to {directory}. JPEG is lossy and does not preserve transparency."
+            : $"Exported {writtenPaths.Count} atlas image(s) to {directory}.";
         return writtenPaths;
     }
 
@@ -849,7 +888,62 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .OrderBy(mapType => mapType);
     }
 
-    private static void WritePng(TexturePixelBuffer atlas, string outputPath)
+    private static string GetExportExtension(string baseFilePath)
+    {
+        return Path.GetExtension(baseFilePath).ToLowerInvariant() switch
+        {
+            "" or ".png" => ".png",
+            ".tga" => ".tga",
+            ".bmp" => ".bmp",
+            ".jpg" or ".jpeg" => ".jpg",
+            ".tif" or ".tiff" => ".tif",
+            var extension => throw new NotSupportedException($"The export format '{extension}' is not supported. Choose PNG, TGA, BMP, JPEG, or TIFF.")
+        };
+    }
+
+    private static void WriteImage(TexturePixelBuffer atlas, string outputPath)
+    {
+        if (Path.GetExtension(outputPath).Equals(".tga", StringComparison.OrdinalIgnoreCase))
+        {
+            WriteTga(atlas, outputPath);
+            return;
+        }
+
+        var bgraPixels = new byte[atlas.Pixels.Length];
+        for (var offset = 0; offset < bgraPixels.Length; offset += 4)
+        {
+            bgraPixels[offset] = atlas.Pixels[offset + 2];
+            bgraPixels[offset + 1] = atlas.Pixels[offset + 1];
+            bgraPixels[offset + 2] = atlas.Pixels[offset];
+            bgraPixels[offset + 3] = atlas.Pixels[offset + 3];
+        }
+
+        BitmapSource bitmap = BitmapSource.Create(atlas.Width, atlas.Height, 96, 96, PixelFormats.Bgra32, null, bgraPixels, atlas.Width * 4);
+        bitmap.Freeze();
+        BitmapEncoder encoder = Path.GetExtension(outputPath).ToLowerInvariant() switch
+        {
+            ".bmp" => new BmpBitmapEncoder(),
+            ".jpg" => new JpegBitmapEncoder { QualityLevel = 95 },
+            ".tif" => new TiffBitmapEncoder(),
+            _ => new PngBitmapEncoder()
+        };
+
+        if (encoder is JpegBitmapEncoder)
+        {
+            var opaqueBitmap = new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0);
+            opaqueBitmap.Freeze();
+            encoder.Frames.Add(BitmapFrame.Create(opaqueBitmap));
+        }
+        else
+        {
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        }
+
+        using var stream = File.Create(outputPath);
+        encoder.Save(stream);
+    }
+
+    private static void WriteTga(TexturePixelBuffer atlas, string outputPath)
     {
         var bgraPixels = new byte[atlas.Pixels.Length];
         for (var offset = 0; offset < bgraPixels.Length; offset += 4)
@@ -860,12 +954,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             bgraPixels[offset + 3] = atlas.Pixels[offset + 3];
         }
 
-        var bitmap = BitmapSource.Create(atlas.Width, atlas.Height, 96, 96, PixelFormats.Bgra32, null, bgraPixels, atlas.Width * 4);
-        bitmap.Freeze();
         using var stream = File.Create(outputPath);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        encoder.Save(stream);
+        using var writer = new BinaryWriter(stream);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        writer.Write((byte)2);
+        writer.Write(new byte[5]);
+        writer.Write((ushort)0);
+        writer.Write((ushort)0);
+        writer.Write((ushort)atlas.Width);
+        writer.Write((ushort)atlas.Height);
+        writer.Write((byte)32);
+        writer.Write((byte)0x28);
+        writer.Write(bgraPixels);
     }
 
     private static Rgba32 GetMapFallback(TextureMapType mapType)
@@ -998,16 +1099,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         MoveSlot(selectedSlot.Index, targetIndex);
-    }
-
-    private void AssignSelectedAsset()
-    {
-        if (SelectedSlot is not AtlasSlotViewModel selectedSlot || SelectedAssetId is not string assetId)
-        {
-            return;
-        }
-
-        PlaceAssetInSlot(assetId, selectedSlot.Index);
     }
 
     public bool PlaceAssetInSlot(string assetId, int targetIndex)
@@ -1274,7 +1365,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(UsedSlotCount));
         OnPropertyChanged(nameof(AvailableSlotCount));
         OnPropertyChanged(nameof(LockedSlotCount));
-        AssignAssetCommand.NotifyCanExecuteChanged();
         ToggleLockCommand.NotifyCanExecuteChanged();
         ClearSlotCommand.NotifyCanExecuteChanged();
         ResetTransformCommand.NotifyCanExecuteChanged();

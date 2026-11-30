@@ -29,6 +29,8 @@ public partial class NewProjectDialog : Window
 
     public int AtlasHeight => (int)HeightComboBox.SelectedItem;
 
+    public bool IsResolutionLocked => LockResolutionCheckBox.IsChecked == true;
+
     public int HorizontalSlots => int.Parse(ColumnsTextBox.Text);
 
     public int VerticalSlots => int.Parse(RowsTextBox.Text);

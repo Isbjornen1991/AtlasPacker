@@ -8,6 +8,8 @@ public sealed class AtlasProjectFile
 
     public int AtlasHeight { get; set; }
 
+    public bool IsResolutionLocked { get; set; }
+
     public int HorizontalSlots { get; set; }
 
     public int VerticalSlots { get; set; }

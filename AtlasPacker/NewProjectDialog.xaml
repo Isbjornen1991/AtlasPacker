@@ -5,6 +5,14 @@
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Background="#10151D" Foreground="#E5EAF1">
     <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="CaretBrush" Value="#E5EAF1" />
+        </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="#111722" />
             <Setter Property="Foreground" Value="#E5EAF1" />
