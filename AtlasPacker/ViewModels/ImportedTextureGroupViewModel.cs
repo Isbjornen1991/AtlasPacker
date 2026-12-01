@@ -1,8 +1,7 @@
+using AtlasCore;
 using System.ComponentModel;
-using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Media.Imaging;
-using AtlasCore;
 
 namespace AtlasPacker.ViewModels;
 
@@ -10,6 +9,7 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
 {
     private readonly Dictionary<TextureMapType, ImportedTextureViewModel> maps = [];
     private bool isSelected;
+    private bool isExpanded = true;
     private TextureMapType? selectedMapType;
 
     public ImportedTextureGroupViewModel(string id, string displayName, bool isAutomaticGroup)
@@ -31,6 +31,12 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
     {
         get => isSelected;
         internal set => SetField(ref isSelected, value);
+    }
+
+    public bool IsExpanded
+    {
+        get => isExpanded;
+        set => SetField(ref isExpanded, value);
     }
 
     public TextureMapType? SelectedMapType

@@ -742,6 +742,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         StatusMessage = summary;
     }
 
+    public IReadOnlyList<ImportedTextureGroupViewModel> GetImportedAssetsNotInGrid()
+    {
+        var placedAssetIds = atlasGrid.Slots
+            .Where(slot => slot.AssetId is not null)
+            .Select(slot => slot.AssetId!)
+            .ToHashSet(StringComparer.Ordinal);
+        return ImportedAssets.Where(asset => !placedAssetIds.Contains(asset.Id)).ToArray();
+    }
+
+    public bool ToggleImportedAssetFoldersExpanded()
+    {
+        var expand = ImportedAssets.Any(asset => !asset.IsExpanded);
+        foreach (var asset in ImportedAssets)
+        {
+            asset.IsExpanded = expand;
+        }
+
+        return expand;
+    }
+
     public void SetSelectedAssets(IEnumerable<string> assetIds)
     {
         selectedAssetIds = assetIds

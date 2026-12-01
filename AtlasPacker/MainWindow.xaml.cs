@@ -169,6 +169,56 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SelectAllImportedAssets_Click(object sender, RoutedEventArgs e)
+    {
+        SetImportedAssetSelection(ImportedAssetsList.Items.OfType<ImportedTextureGroupViewModel>());
+    }
+
+    private void InvertImportedAssetSelection_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedGroups = ImportedAssetsList.SelectedItems.OfType<ImportedTextureGroupViewModel>()
+            .ToHashSet();
+        SetImportedAssetSelection(ImportedAssetsList.Items.OfType<ImportedTextureGroupViewModel>()
+            .Where(group => !selectedGroups.Contains(group)));
+    }
+
+    private void SelectUnplacedImportedAssets_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel)
+        {
+            SetImportedAssetSelection(viewModel.GetImportedAssetsNotInGrid());
+        }
+    }
+
+    private void DeselectImportedAssets_Click(object sender, RoutedEventArgs e)
+    {
+        SetImportedAssetSelection([]);
+    }
+
+    private void ToggleImportedAssetFolders_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var expanded = viewModel.ToggleImportedAssetFoldersExpanded();
+        ToggleImportedFoldersButton.Content = expanded ? "▾" : "▸";
+        ToggleImportedFoldersButton.ToolTip = expanded ? "Collapse all folders" : "Expand all folders";
+    }
+
+    private void SetImportedAssetSelection(IEnumerable<ImportedTextureGroupViewModel> groups)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var selection = groups.ToArray();
+        SetImportedListSelection(selection);
+        viewModel.SetSelectedAssets(selection.Select(group => group.Id));
+    }
+
     private void ImportedMap_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not ImportedTextureMapViewModel map
