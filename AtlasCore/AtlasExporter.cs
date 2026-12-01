@@ -112,11 +112,101 @@ public sealed class AtlasExporter
                 slotMasks.TryGetValue(slot.Index, out mask);
             }
 
-            var packedBytes = channelPacker.Pack(width, height, template, scalarSources, mask);
+            var packedBytes = template.RgbMap is TextureMapType rgbMapType
+                ? PackRgbAndAlpha(width, height, template, maps, rgbMapType, scalarSources, channelPacker, mask)
+                : channelPacker.Pack(width, height, template, scalarSources, mask);
             packedSlots.Add(slot.Index, new TexturePixelBuffer(width, height, packedBytes));
         }
 
         return Compose(grid, packedSlots, globalScale: globalScale);
+    }
+
+    private static byte[] PackRgbAndAlpha(
+        int width,
+        int height,
+        ExportTemplate template,
+        IReadOnlyDictionary<TextureMapType, TexturePixelBuffer> maps,
+        TextureMapType rgbMapType,
+        IReadOnlyDictionary<TextureMapType, byte[]> scalarSources,
+        ChannelPacker channelPacker,
+        AlphaMaskBuffer? mask)
+    {
+        var pixelCount = checked(width * height);
+        var output = new byte[checked(pixelCount * 4)];
+        var fallbackColor = rgbMapType == TextureMapType.Normal
+            ? new Rgba32(ChannelPacker.NormalX, ChannelPacker.NeutralNormalY, ChannelPacker.NeutralNormalZ, byte.MaxValue)
+            : new Rgba32(channelPacker.FallbackValues[rgbMapType], channelPacker.FallbackValues[rgbMapType], channelPacker.FallbackValues[rgbMapType], byte.MaxValue);
+        for (var pixel = 0; pixel < pixelCount; pixel++)
+        {
+            var pixelOffset = pixel * 4;
+            output[pixelOffset] = fallbackColor.Red;
+            output[pixelOffset + 1] = fallbackColor.Green;
+            output[pixelOffset + 2] = fallbackColor.Blue;
+            output[pixelOffset + 3] = fallbackColor.Alpha;
+        }
+
+        if (maps.TryGetValue(rgbMapType, out var rgbSource))
+        {
+            var rasterizedRgb = RasterizeColorMap(rgbSource, width, height);
+            Buffer.BlockCopy(rasterizedRgb, 0, output, 0, rasterizedRgb.Length);
+        }
+
+        if (template.ChannelMap.TryGetValue(PackedChannel.Alpha, out var alphaMapType))
+        {
+            if (!scalarSources.TryGetValue(alphaMapType, out var alphaSource))
+            {
+                alphaSource = new byte[pixelCount];
+                Array.Fill(alphaSource, channelPacker.FallbackValues[alphaMapType]);
+            }
+
+            for (var pixel = 0; pixel < pixelCount; pixel++)
+            {
+                output[(pixel * 4) + 3] = alphaSource[pixel];
+            }
+        }
+
+        if (mask is not null)
+        {
+            for (var pixel = 0; pixel < pixelCount; pixel++)
+            {
+                var maskValue = mask.GetValue(pixel % width, pixel / width);
+                var pixelOffset = pixel * 4;
+                for (var channel = 0; channel < 4; channel++)
+                {
+                    output[pixelOffset + channel] = (byte)((output[pixelOffset + channel] * maskValue + 127) / 255);
+                }
+            }
+        }
+
+        return output;
+    }
+
+    private static byte[] RasterizeColorMap(TexturePixelBuffer source, int width, int height)
+    {
+        var output = new byte[checked(width * height * 4)];
+        var scale = Math.Min(1.0, Math.Min((double)width / source.Width, (double)height / source.Height));
+        var drawWidth = Math.Max(1, Math.Min(width, (int)Math.Round(source.Width * scale, MidpointRounding.AwayFromZero)));
+        var drawHeight = Math.Max(1, Math.Min(height, (int)Math.Round(source.Height * scale, MidpointRounding.AwayFromZero)));
+        var offsetX = (width - drawWidth) / 2;
+        var offsetY = (height - drawHeight) / 2;
+        var sourcePixels = source.Pixels;
+
+        for (var y = 0; y < drawHeight; y++)
+        {
+            var sourceY = Math.Min(source.Height - 1, (int)((long)y * source.Height / drawHeight));
+            for (var x = 0; x < drawWidth; x++)
+            {
+                var sourceX = Math.Min(source.Width - 1, (int)((long)x * source.Width / drawWidth));
+                var sourceOffset = ((sourceY * source.Width) + sourceX) * 4;
+                var destinationOffset = (((offsetY + y) * width) + offsetX + x) * 4;
+                output[destinationOffset] = sourcePixels[sourceOffset];
+                output[destinationOffset + 1] = sourcePixels[sourceOffset + 1];
+                output[destinationOffset + 2] = sourcePixels[sourceOffset + 2];
+                output[destinationOffset + 3] = byte.MaxValue;
+            }
+        }
+
+        return output;
     }
 
     private static byte[] RasterizeScalarMap(TexturePixelBuffer source, int width, int height, byte fallback)

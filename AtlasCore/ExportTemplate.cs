@@ -28,7 +28,8 @@ public sealed class ExportTemplate
         TextureMapType? red,
         TextureMapType? green,
         TextureMapType? blue,
-        TextureMapType? alpha = null)
+        TextureMapType? alpha = null,
+        TextureMapType? rgbMap = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -42,6 +43,7 @@ public sealed class ExportTemplate
 
         Name = name;
         FileSuffix = fileSuffix;
+        RgbMap = rgbMap;
 
         var map = new Dictionary<PackedChannel, TextureMapType>();
         AddChannel(map, PackedChannel.Red, red);
@@ -55,7 +57,13 @@ public sealed class ExportTemplate
 
     public string FileSuffix { get; }
 
+    public TextureMapType? RgbMap { get; }
+
     public IReadOnlyDictionary<PackedChannel, TextureMapType> ChannelMap => channelMap;
+
+    public IEnumerable<TextureMapType> SourceMapTypes => RgbMap is TextureMapType rgbMap
+        ? channelMap.Values.Append(rgbMap)
+        : channelMap.Values;
 
     public string CreateFileName(string assetName)
     {

@@ -1,0 +1,225 @@
+<Window x:Class="AtlasPacker.ExportPresetEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AtlasPacker"
+        Title="Export Presets" Height="590" Width="940"
+        WindowStartupLocation="CenterOwner" Background="#10151D" Foreground="#E5EAF1">
+    <Window.Resources>
+        <SolidColorBrush x:Key="PanelBrush" Color="#171E29" />
+        <SolidColorBrush x:Key="PanelBorderBrush" Color="#283344" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#8D9AAF" />
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="Background" Value="#263448" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Margin" Value="0,4" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,4,8,4" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Margin" Value="0,4,8,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="ComboBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" />
+                            <ToggleButton IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press" Focusable="False" Background="Transparent" BorderThickness="0">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="{TemplateBinding Background}" />
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" TextElement.Foreground="{TemplateBinding Foreground}" />
+                            <Path Data="M 0 0 L 8 0 L 4 4 Z" Fill="#AAB7C7" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False" />
+                            <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                                <Border Background="#171E29" BorderBrush="#354761" BorderThickness="1" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer SnapsToDevicePixels="True" CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ComboBorder" Property="BorderBrush" Value="#61A7FF" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="ComboBorder" Property="BorderBrush" Value="#61A7FF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ComboBorder" Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="#111722" />
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="Padding" Value="6,4" />
+            <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter Property="Background" Value="#34465F" />
+                    <Setter Property="Foreground" Value="#FFFFFF" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#263D58" />
+                    <Setter Property="Foreground" Value="#FFFFFF" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="MapOptionTemplate">
+            <TextBlock Text="{Binding Name}" />
+        </DataTemplate>
+    </Window.Resources>
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="CUSTOM EXPORT PRESETS" FontSize="14" FontWeight="Bold" />
+            <TextBlock Text="Choose whether each output preserves an RGB map with optional alpha, or packs separate maps into R, G, B, and A. Unmapped maps export as separate atlases." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+        </StackPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" MinWidth="170" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Button Content="New preset" Click="AddPreset_Click" Background="#1E4168" BorderBrush="#35699F" />
+                    <Button Content="Delete preset" Click="RemovePreset_Click" />
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}" DisplayMemberPath="Name" Background="#111722" Foreground="#E5EAF1" BorderBrush="{StaticResource PanelBorderBrush}" />
+            </DockPanel>
+            <Border Grid.Column="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <TextBlock Text="Preset name" Foreground="{StaticResource MutedBrush}" FontSize="11" />
+                        <TextBox Text="{Binding SelectedPreset.Name, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding HasSelectedPreset}" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <Button Content="Add output texture" Click="AddTexture_Click" IsEnabled="{Binding HasSelectedPreset}" Background="#1E4168" BorderBrush="#35699F" />
+                        <Button Content="Remove selected output" Click="RemoveTexture_Click" IsEnabled="{Binding HasSelectedTexture}" />
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                        <ListBox ItemsSource="{Binding SelectedPreset.Textures}" SelectedItem="{Binding SelectedTexture, Mode=TwoWay}" Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="6">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter Property="Background" Value="#263D58" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=Background}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,4">
+                                        <StackPanel>
+                                            <TextBlock Text="Output texture" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                            <TextBlock Text="Filename suffix" Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                                            <TextBox Text="{Binding Suffix, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Output type" Foreground="{StaticResource MutedBrush}" FontSize="10" Margin="0,5,0,0" />
+                                            <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.OutputTypeOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding OutputType, UpdateSourceTrigger=PropertyChanged}" />
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.Style>
+                                                    <Style TargetType="Grid">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRgbAndAlpha}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Grid.Style>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,5,0">
+                                                    <TextBlock Text="Red" Foreground="#FF7B7B" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding RedMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="0,0,5,0">
+                                                    <TextBlock Text="Green" Foreground="#7FE09A" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding GreenMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Margin="0,0,5,0">
+                                                    <TextBlock Text="Blue" Foreground="#7EB6FF" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding BlueMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="3">
+                                                    <TextBlock Text="Alpha" Foreground="#C6A0FF" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding AlphaMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.Style>
+                                                    <Style TargetType="Grid">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRgbAndAlpha}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Grid.Style>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,5,0">
+                                                    <TextBlock Text="RGB map" Foreground="#7EB6FF" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding RgbMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="Alpha map" Foreground="#C6A0FF" FontSize="10" />
+                                                    <ComboBox ItemsSource="{x:Static local:ExportPresetEditorWindow.MapOptions}" ItemTemplate="{StaticResource MapOptionTemplate}" SelectedValuePath="Value" SelectedValue="{Binding AlphaMap, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Save presets" Click="Save_Click" Background="#1E4168" BorderBrush="#35699F" MinWidth="120" />
+            <Button Content="Cancel" Click="Cancel_Click" MinWidth="100" Margin="8,4,0,4" />
+        </StackPanel>
+    </Grid>
+</Window>

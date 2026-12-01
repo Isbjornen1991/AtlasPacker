@@ -114,6 +114,8 @@
             </Style.Resources>
             <Setter Property="Background" Value="#171E29" />
             <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="10,5" />
             <Style.Triggers>
                 <Trigger Property="IsHighlighted" Value="True">
@@ -138,6 +140,7 @@
                 <MenuItem Header="New Project..." Click="NewProjectMenu_Click" />
                 <MenuItem Header="Open Project..." Click="OpenProjectMenu_Click" />
                 <MenuItem Header="Save Project..." Click="SaveProjectMenu_Click" />
+                <MenuItem Header="Export Presets..." Click="ExportPresetsMenu_Click" />
                 <Separator />
                 <MenuItem Header="Import Images..." Click="ImportImagesButton_Click" />
                 <MenuItem Header="Export Atlas Images..." Click="ExportAtlasesButton_Click" />
@@ -483,6 +486,7 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Button Content="Manage export presets…" Click="ExportPresetsMenu_Click" />
                         <Border Height="1" Background="{StaticResource PanelBorderBrush}" Margin="0,12,0,12" />
                         <TextBlock Text="EXPORT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4" />
                         <Button Content="Export atlas images…" Click="ExportAtlasesButton_Click" Background="#1E4168" BorderBrush="#35699F" />

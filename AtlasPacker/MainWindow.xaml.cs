@@ -86,6 +86,29 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ExportPresetsMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = new ExportPresetEditorWindow(viewModel.GetCustomExportPresets()) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.SaveCustomExportPresets(dialog.Presets);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show(this, $"Could not save custom export presets: {exception.Message}", "Export preset save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void ExitMenu_Click(object sender, RoutedEventArgs e)
     {
         Close();
@@ -283,7 +306,7 @@ public partial class MainWindow : Window
         {
             outputPaths = viewModel.GetExportFilePaths(outputPath);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
             MessageBox.Show(this, $"Could not prepare atlas export: {exception.Message}", "Export failed", MessageBoxButton.OK, MessageBoxImage.Error);
             return;

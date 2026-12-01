@@ -148,6 +148,32 @@ public sealed class AtlasExporterTests
     }
 
     [TestMethod]
+    public void ComposePackedChannels_PreservesRgbMapAndAppliesAlphaMapAndMask()
+    {
+        var grid = new AtlasGrid(1, 1, 1, 1);
+        grid.TryPlace("asset", 0);
+        var slotMaps = new Dictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>>
+        {
+            [0] = new Dictionary<TextureMapType, TexturePixelBuffer>
+            {
+                [TextureMapType.BaseColor] = new(1, 1, [10, 80, 170, 255]),
+                [TextureMapType.Alpha] = new(1, 1, [40, 40, 40, 255])
+            }
+        };
+        var mask = new AlphaMaskBuffer(1, 1);
+        mask.SetValue(0, 0, 128);
+        var masks = new Dictionary<int, AlphaMaskBuffer> { [0] = mask };
+        var template = new ExportTemplate("RGB with alpha", "_Color", null, null, null, TextureMapType.Alpha, TextureMapType.BaseColor);
+
+        var result = new AtlasExporter().ComposePackedChannels(grid, slotMaps, template, masks);
+
+        Assert.AreEqual((byte)5, result.Pixels[0]);
+        Assert.AreEqual((byte)40, result.Pixels[1]);
+        Assert.AreEqual((byte)85, result.Pixels[2]);
+        Assert.AreEqual((byte)20, result.Pixels[3]);
+    }
+
+    [TestMethod]
     public void Compose_FillsEveryPixelWhenAtlasDimensionsDoNotDivideEvenlyIntoGrid()
     {
         var grid = new AtlasGrid(4, 5, 8, 11);

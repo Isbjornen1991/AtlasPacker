@@ -22,6 +22,8 @@ public sealed class AtlasProjectFile
 
     public string ExportPresetName { get; set; } = "Separate map atlases";
 
+    public CustomExportPresetProjectData? CustomExportPreset { get; set; }
+
     public List<AtlasProjectAssetGroup> AssetGroups { get; set; } = [];
 
     public List<AtlasProjectSlot> Slots { get; set; } = [];

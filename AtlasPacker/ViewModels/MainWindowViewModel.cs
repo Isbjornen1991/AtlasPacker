@@ -46,6 +46,23 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             new ExportPresetOption("Unity ORM (AO / Roughness / Metallic)", ExportTemplate.UnityOrm),
             new ExportPresetOption("Unreal ORM (AO / Roughness / Metallic)", ExportTemplate.UnrealOrm)
         ];
+        try
+        {
+            foreach (var preset in CustomExportPresetStore.Load())
+            {
+                if (ExportPresets.Any(option => string.Equals(option.Name, preset.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidDataException($"Custom preset '{preset.Name}' conflicts with a built-in preset name.");
+                }
+
+                ExportPresets.Add(new ExportPresetOption(preset.Name, null, preset));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            statusMessage = $"Could not load custom export presets: {exception.Message}";
+        }
+
         SelectedExportPreset = ExportPresets[0];
 
         RemoveAssetCommand = new DelegateCommand(_ => RemoveSelectedAsset(), _ => selectedAssetIds.Count == 1);
@@ -88,7 +105,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    public IReadOnlyList<ExportPresetOption> ExportPresets { get; }
+    public ObservableCollection<ExportPresetOption> ExportPresets { get; }
 
     public ExportPresetOption SelectedExportPreset
     {
@@ -454,6 +471,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             EnginePreset = EnginePreset,
             ChannelMode = ChannelMode,
             ExportPresetName = SelectedExportPreset.Name,
+            CustomExportPreset = SelectedExportPreset.CustomDefinition is { } customPreset
+                ? CustomExportPresetProjectData.FromPreset(customPreset)
+                : null,
             AssetGroups = ImportedAssets.Select(group => new AtlasProjectAssetGroup
             {
                 Id = group.Id,
@@ -554,6 +574,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             }
         }
 
+        CustomExportPreset? projectCustomPreset = null;
+        if (project.CustomExportPreset is not null)
+        {
+            projectCustomPreset = project.CustomExportPreset.ToPreset();
+            CustomExportPresetStore.Validate([projectCustomPreset]);
+            var conflictingPreset = ExportPresets.FirstOrDefault(option => string.Equals(option.Name, projectCustomPreset.Name, StringComparison.OrdinalIgnoreCase));
+            if (conflictingPreset is not null && conflictingPreset.Template is not null)
+            {
+                throw new InvalidDataException($"The project custom preset '{projectCustomPreset.Name}' conflicts with a built-in preset.");
+            }
+        }
+
         ImportedAssets.Clear();
         foreach (var group in stagedGroups)
         {
@@ -569,7 +601,22 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         GlobalScalePercent = project.GlobalScalePercent;
         EnginePreset = project.EnginePreset;
         ChannelMode = project.ChannelMode;
-        SelectedExportPreset = ExportPresets.Single(option => option.Name == project.ExportPresetName);
+        if (projectCustomPreset is not null)
+        {
+            var previousPreset = ExportPresets.FirstOrDefault(option => string.Equals(option.Name, projectCustomPreset.Name, StringComparison.OrdinalIgnoreCase));
+            if (previousPreset is not null)
+            {
+                ExportPresets.Remove(previousPreset);
+            }
+
+            var projectPresetOption = new ExportPresetOption(projectCustomPreset.Name, null, projectCustomPreset);
+            ExportPresets.Add(projectPresetOption);
+            SelectedExportPreset = projectPresetOption;
+        }
+        else
+        {
+            SelectedExportPreset = ExportPresets.Single(option => option.Name == project.ExportPresetName);
+        }
         Slots.Clear();
         foreach (var slot in atlasGrid.Slots)
         {
@@ -603,7 +650,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             || project.AssetGroups is null || project.AssetGroups.Any(group => group is null || group.Textures is null)
             || project.Slots is null || project.Slots.Any(slot => slot is null)
             || project.Slots.Count != project.HorizontalSlots * project.VerticalSlots
-            || !ExportPresetsForValidation.Contains(project.ExportPresetName)
+            || (!ExportPresetsForValidation.Contains(project.ExportPresetName)
+                && (project.CustomExportPreset is null || !string.Equals(project.CustomExportPreset.Name, project.ExportPresetName, StringComparison.Ordinal)))
+            || (project.CustomExportPreset is not null && ExportPresetsForValidation.Contains(project.ExportPresetName))
             || project.Slots.Any(slot => !double.IsFinite(slot.OffsetX) || slot.OffsetX is < -0.25 or > 0.25
                 || !double.IsFinite(slot.OffsetY) || slot.OffsetY is < -0.25 or > 0.25
                 || !double.IsFinite(slot.Scale) || slot.Scale is < 0.1 or > 4.0))
@@ -1013,6 +1062,40 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         return group;
     }
 
+    public IReadOnlyList<CustomExportPreset> GetCustomExportPresets() => ExportPresets
+        .Where(option => option.CustomDefinition is not null)
+        .Select(option => option.CustomDefinition!.Clone())
+        .ToArray();
+
+    public void SaveCustomExportPresets(IEnumerable<CustomExportPreset> presets)
+    {
+        var snapshot = presets.Select(preset => preset.Clone()).ToArray();
+        CustomExportPresetStore.Validate(snapshot);
+        var builtInNames = ExportPresets.Where(option => option.Template is not null || option.CustomDefinition is null)
+            .Select(option => option.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (snapshot.Any(preset => builtInNames.Contains(preset.Name.Trim())))
+        {
+            throw new InvalidDataException("Custom preset names cannot match built-in export presets.");
+        }
+
+        var selectedName = SelectedExportPreset.Name;
+        CustomExportPresetStore.Save(snapshot);
+        foreach (var existing in ExportPresets.Where(option => option.CustomDefinition is not null).ToArray())
+        {
+            ExportPresets.Remove(existing);
+        }
+
+        foreach (var preset in snapshot)
+        {
+            ExportPresets.Add(new ExportPresetOption(preset.Name, null, preset));
+        }
+
+        SelectedExportPreset = ExportPresets.FirstOrDefault(option => string.Equals(option.Name, selectedName, StringComparison.OrdinalIgnoreCase))
+            ?? ExportPresets.First(option => option.Template is null && option.CustomDefinition is null);
+        StatusMessage = $"Saved {snapshot.Length} custom export preset(s).";
+    }
+
     public IReadOnlyList<string> GetExportFilePaths(string baseFilePath)
     {
         if (string.IsNullOrWhiteSpace(baseFilePath))
@@ -1021,7 +1104,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         var extension = GetExportExtension(baseFilePath);
-        var packedMapTypes = SelectedExportPreset.Template?.ChannelMap.Values.ToHashSet() ?? new HashSet<TextureMapType>();
+        var packedMapTypes = SelectedExportPreset.Templates.SelectMany(template => template.SourceMapTypes).ToHashSet();
         var mapTypes = GetPlacedMapTypes()
             .Where(mapType => !packedMapTypes.Contains(mapType))
             .ToArray();
@@ -1031,10 +1114,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .Select(mapType => Path.Combine(directory, $"{baseName}_{mapType}{extension}"))
             .ToList();
 
-        if (SelectedExportPreset.Template is ExportTemplate template && GetPlacedMapTypes().Any(packedMapTypes.Contains))
+        var placedMapTypes = GetPlacedMapTypes().ToHashSet();
+        foreach (var template in SelectedExportPreset.Templates)
         {
-            var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
-            paths.Add(Path.Combine(directory, $"{packedBaseName}{extension}"));
+            if (template.SourceMapTypes.Any(placedMapTypes.Contains))
+            {
+                var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
+                paths.Add(Path.Combine(directory, $"{packedBaseName}{extension}"));
+            }
+        }
+
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Count)
+        {
+            throw new InvalidOperationException("The selected preset creates duplicate output filenames. Adjust its suffixes before exporting.");
         }
 
         return paths;
@@ -1051,7 +1143,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         var atlasExporter = new AtlasExporter();
         var writtenPaths = new List<string>(outputPaths.Count);
-        var packedMapTypes = SelectedExportPreset.Template?.ChannelMap.Values.ToHashSet() ?? new HashSet<TextureMapType>();
+        var packedMapTypes = SelectedExportPreset.Templates.SelectMany(template => template.SourceMapTypes).ToHashSet();
         var mapTypes = GetPlacedMapTypes().Where(mapType => !packedMapTypes.Contains(mapType));
         var directory = Path.GetDirectoryName(Path.GetFullPath(baseFilePath))!;
         var baseName = Path.GetFileNameWithoutExtension(baseFilePath);
@@ -1085,7 +1177,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             writtenPaths.Add(outputPath);
         }
 
-        if (SelectedExportPreset.Template is ExportTemplate template && GetPlacedMapTypes().Any(packedMapTypes.Contains))
+        var placedMapTypes = GetPlacedMapTypes().ToHashSet();
+        foreach (var template in SelectedExportPreset.Templates.Where(template => template.SourceMapTypes.Any(placedMapTypes.Contains)))
         {
             var slotMaps = new Dictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>>();
             var packedMasks = new Dictionary<int, AlphaMaskBuffer>();

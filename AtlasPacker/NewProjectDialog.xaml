@@ -82,7 +82,9 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="Atlas resolution" FontWeight="SemiBold" />
-                    <CheckBox x:Name="LockResolutionCheckBox" Content="Use the same resolution on both axes" Margin="0,6,0,2" Checked="ResolutionLock_Changed" Unchecked="ResolutionLock_Changed" />
+                    <CheckBox x:Name="LockResolutionCheckBox" Margin="0,6,0,2" Checked="ResolutionLock_Changed" Unchecked="ResolutionLock_Changed" >
+                        <TextBlock TextWrapping="Wrap" Text="Locked Aspect?" Foreground="#FFE5EAF1"/>
+                    </CheckBox>
                     <Grid Margin="0,2,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
