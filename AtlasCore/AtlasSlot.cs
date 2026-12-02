@@ -17,6 +17,7 @@ public sealed class AtlasSlot
     private double offsetX;
     private double offsetY;
     private double scale = 1.0;
+    private int padding;
 
     public string? AssetId { get; internal set; }
 
@@ -48,7 +49,23 @@ public sealed class AtlasSlot
         }
     }
 
+    public int Padding
+    {
+        get => padding;
+        set => padding = ValidatePadding(value, nameof(value));
+    }
+
     public bool IsOccupied => AssetId is not null;
+
+    private static int ValidatePadding(int value, string parameterName)
+    {
+        if (value is < 0 or > 256)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, "Slot padding must be between 0 and 256 pixels.");
+        }
+
+        return value;
+    }
 
     private static double ValidateOffset(double value, string parameterName)
     {

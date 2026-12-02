@@ -16,6 +16,14 @@ public sealed class AtlasProjectFile
 
     public double GlobalScalePercent { get; set; } = 100;
 
+    public int GlobalSlotPadding { get; set; } = -1;
+
+    public int GlobalInnerPadding { get; set; }
+
+    public int GlobalOuterPadding { get; set; }
+
+    public int AtlasOuterPadding { get; set; }
+
     public string EnginePreset { get; set; } = "Custom";
 
     public string ChannelMode { get; set; } = "Multiple channels";
@@ -60,4 +68,10 @@ public sealed class AtlasProjectSlot
     public double OffsetY { get; set; }
 
     public double Scale { get; set; } = 1;
+
+    public int Padding { get; set; } = -1;
+
+    public int InnerPadding { get; set; }
+
+    public int OuterPadding { get; set; }
 }

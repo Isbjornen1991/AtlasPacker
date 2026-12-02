@@ -20,6 +20,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int atlasHeight = 1024;
     private bool isResolutionLocked = true;
     private double globalScalePercent = 100;
+    private int globalSlotPadding;
+    private int atlasOuterPadding;
     private int? selectedSlotIndex;
     private readonly HashSet<int> selectedSlotIndexes = [];
     private string enginePreset = "Custom";
@@ -187,6 +189,37 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     public bool IsResolutionUnlocked => !IsResolutionLocked;
+
+    public int GlobalSlotPadding
+    {
+        get => globalSlotPadding;
+        set
+        {
+            var clampedValue = Math.Clamp(value, 0, 256);
+            SetField(ref globalSlotPadding, clampedValue);
+            foreach (var slot in Slots)
+            {
+                slot.Padding = clampedValue;
+            }
+
+            NotifySelectedPaddingChanged();
+        }
+    }
+
+    public int AtlasOuterPadding
+    {
+        get => atlasOuterPadding;
+        set
+        {
+            var clampedValue = Math.Clamp(value, 0, 128);
+            if (!SetField(ref atlasOuterPadding, clampedValue))
+            {
+                return;
+            }
+
+            UpdateCanvasLayout();
+        }
+    }
 
     public double GlobalScalePercent
     {
@@ -381,6 +414,24 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
+    public int SharedSlotPadding
+    {
+        get => GetCommonPaddingValue(slot => slot.Padding);
+        set => SetSelectedPadding(slot => slot.Padding = Math.Clamp(value, 0, 256));
+    }
+
+    public string SharedSlotPaddingDisplay
+    {
+        get => FormatCommonPaddingValue(slot => slot.Padding);
+        set
+        {
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed))
+            {
+                SharedSlotPadding = parsed;
+            }
+        }
+    }
+
     public IReadOnlyList<string> SelectedAssetIds => selectedAssetIds;
 
     public string? SelectedAssetId
@@ -432,6 +483,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         AtlasHeight = height;
         EnginePreset = engine;
         ChannelMode = channelMode;
+        GlobalSlotPadding = 0;
+        AtlasOuterPadding = 0;
         selectedSlotIndexes.Clear();
         selectedSlotIndex = null;
         atlasGrid = new AtlasGrid(columns, rows, width, height);
@@ -439,8 +492,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         foreach (var slot in atlasGrid.Slots)
         {
             var slotViewModel = new AtlasSlotViewModel(slot);
+            slot.Padding = GlobalSlotPadding;
             slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
-            slotViewModel.SetAtlasLayout(width, height, columns, rows);
+            slotViewModel.SetAtlasLayout(width, height, columns, rows, AtlasOuterPadding);
             Slots.Add(slotViewModel);
         }
 
@@ -468,6 +522,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             HorizontalSlots = HorizontalSlots,
             VerticalSlots = VerticalSlots,
             GlobalScalePercent = GlobalScalePercent,
+            GlobalSlotPadding = GlobalSlotPadding,
+            AtlasOuterPadding = AtlasOuterPadding,
             EnginePreset = EnginePreset,
             ChannelMode = ChannelMode,
             ExportPresetName = SelectedExportPreset.Name,
@@ -492,7 +548,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 IsLocked = slot.IsLocked,
                 OffsetX = slot.OffsetX,
                 OffsetY = slot.OffsetY,
-                Scale = slot.Scale
+                Scale = slot.Scale,
+                Padding = slot.Padding
             }).ToList()
         };
 
@@ -568,6 +625,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             stagedGrid.Slots[index].OffsetX = slotData.OffsetX;
             stagedGrid.Slots[index].OffsetY = slotData.OffsetY;
             stagedGrid.Slots[index].Scale = slotData.Scale;
+            stagedGrid.Slots[index].Padding = slotData.Padding >= 0
+                ? slotData.Padding
+                : Math.Clamp(slotData.InnerPadding + slotData.OuterPadding, 0, 256);
             if (slotData.IsLocked)
             {
                 stagedGrid.SetSlotLocked(index, true);
@@ -599,6 +659,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         AtlasWidth = project.AtlasWidth;
         AtlasHeight = project.AtlasHeight;
         GlobalScalePercent = project.GlobalScalePercent;
+        globalSlotPadding = project.GlobalSlotPadding >= 0
+            ? project.GlobalSlotPadding
+            : Math.Clamp(project.GlobalInnerPadding + project.GlobalOuterPadding, 0, 256);
+        atlasOuterPadding = project.AtlasOuterPadding;
+        OnPropertyChanged(nameof(GlobalSlotPadding));
+        OnPropertyChanged(nameof(AtlasOuterPadding));
         EnginePreset = project.EnginePreset;
         ChannelMode = project.ChannelMode;
         if (projectCustomPreset is not null)
@@ -622,7 +688,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             var slotViewModel = new AtlasSlotViewModel(slot);
             slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
-            slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
+            slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots, AtlasOuterPadding);
             slotViewModel.Refresh(ImportedAssets.FirstOrDefault(group => string.Equals(group.Id, slot.AssetId, StringComparison.Ordinal)), GetSelectedDisplayMapType());
             Slots.Add(slotViewModel);
         }
@@ -645,6 +711,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             || project.IsResolutionLocked && project.AtlasWidth != project.AtlasHeight
             || project.HorizontalSlots is < 1 or > 16 || project.VerticalSlots is < 1 or > 16
             || !double.IsFinite(project.GlobalScalePercent) || project.GlobalScalePercent is < 10 or > 400
+            || project.GlobalSlotPadding is < -1 or > 256
+            || project.GlobalInnerPadding is < 0 or > 128 || project.GlobalOuterPadding is < 0 or > 128
+            || project.AtlasOuterPadding is < 0 or > 128
             || !EngineOptions.Values.Contains(project.EnginePreset, StringComparer.Ordinal)
             || !ChannelModeOptions.Values.Contains(project.ChannelMode, StringComparer.Ordinal)
             || project.AssetGroups is null || project.AssetGroups.Any(group => group is null || group.Textures is null)
@@ -655,7 +724,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             || (project.CustomExportPreset is not null && ExportPresetsForValidation.Contains(project.ExportPresetName))
             || project.Slots.Any(slot => !double.IsFinite(slot.OffsetX) || slot.OffsetX is < -0.25 or > 0.25
                 || !double.IsFinite(slot.OffsetY) || slot.OffsetY is < -0.25 or > 0.25
-                || !double.IsFinite(slot.Scale) || slot.Scale is < 0.1 or > 4.0))
+                || !double.IsFinite(slot.Scale) || slot.Scale is < 0.1 or > 4.0
+                || slot.Padding is < -1 or > 256
+                || slot.InnerPadding is < 0 or > 128 || slot.OuterPadding is < 0 or > 128))
         {
             throw new InvalidDataException("The project settings or slot transforms are missing or outside supported limits.");
         }
@@ -1191,7 +1262,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
 
-            var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100);
+            var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100, AtlasOuterPadding);
             var outputPath = Path.Combine(directory, $"{baseName}_{mapType}{extension}");
             WriteImage(atlas, outputPath);
             writtenPaths.Add(outputPath);
@@ -1218,7 +1289,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
 
-            var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100);
+            var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100, AtlasOuterPadding);
             var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
             var packedOutputPath = Path.Combine(directory, $"{packedBaseName}{extension}");
             WriteImage(packedAtlas, packedOutputPath);
@@ -1687,6 +1758,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         var oldSlots = atlasGrid.Slots.ToArray();
         var newGrid = new AtlasGrid(HorizontalSlots, VerticalSlots, AtlasWidth, AtlasHeight);
+        foreach (var slot in newGrid.Slots)
+        {
+            slot.Padding = GlobalSlotPadding;
+        }
+
         for (var index = 0; index < Math.Min(oldSlots.Length, newGrid.SlotCount); index++)
         {
             if (oldSlots[index].AssetId is string assetId && !newGrid.TryPlace(assetId, index))
@@ -1698,6 +1774,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             newGrid.Slots[index].OffsetX = oldSlots[index].OffsetX;
             newGrid.Slots[index].OffsetY = oldSlots[index].OffsetY;
             newGrid.Slots[index].Scale = oldSlots[index].Scale;
+            newGrid.Slots[index].Padding = oldSlots[index].Padding;
             if (oldSlots[index].IsLocked)
             {
                 newGrid.SetSlotLocked(index, true);
@@ -1710,7 +1787,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             var slotViewModel = new AtlasSlotViewModel(slot);
             slotViewModel.SetGlobalScale(GlobalScalePercent / 100);
-            slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
+            slotViewModel.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots, AtlasOuterPadding);
             slotViewModel.Refresh(ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal)), GetSelectedDisplayMapType());
             Slots.Add(slotViewModel);
         }
@@ -1742,7 +1819,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         foreach (var slot in Slots)
         {
-            slot.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots);
+            slot.SetAtlasLayout(AtlasWidth, AtlasHeight, HorizontalSlots, VerticalSlots, AtlasOuterPadding);
         }
     }
 
@@ -1750,6 +1827,37 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         var selected = values.Distinct().Take(2).ToArray();
         return selected.Length == 1 ? selected[0].ToString("F0", CultureInfo.CurrentCulture) : "Mixed";
+    }
+
+    private int GetCommonPaddingValue(Func<AtlasSlotViewModel, int> selector)
+    {
+        var values = selectedSlotIndexes.Select(index => selector(Slots[index])).Distinct().Take(2).ToArray();
+        return values.Length == 1 ? values[0] : 0;
+    }
+
+    private string FormatCommonPaddingValue(Func<AtlasSlotViewModel, int> selector)
+    {
+        var values = selectedSlotIndexes.Select(index => selector(Slots[index])).Distinct().Take(2).ToArray();
+        return values.Length == 1 ? values[0].ToString(CultureInfo.CurrentCulture) : "Mixed";
+    }
+
+    private void SetSelectedPadding(Action<AtlasSlotViewModel> update)
+    {
+        foreach (var index in selectedSlotIndexes)
+        {
+            if (!Slots[index].IsLocked)
+            {
+                update(Slots[index]);
+            }
+        }
+
+        NotifySelectedPaddingChanged();
+    }
+
+    private void NotifySelectedPaddingChanged()
+    {
+        OnPropertyChanged(nameof(SharedSlotPadding));
+        OnPropertyChanged(nameof(SharedSlotPaddingDisplay));
     }
 
     private void ClearSelectedSlots()
@@ -1782,6 +1890,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SharedOffsetXDisplay));
         OnPropertyChanged(nameof(SharedOffsetYPercent));
         OnPropertyChanged(nameof(SharedOffsetYDisplay));
+        NotifySelectedPaddingChanged();
         OnPropertyChanged(nameof(UsedSlotCount));
         OnPropertyChanged(nameof(AvailableSlotCount));
         OnPropertyChanged(nameof(LockedSlotCount));

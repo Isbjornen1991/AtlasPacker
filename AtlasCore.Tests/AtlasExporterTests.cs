@@ -174,6 +174,38 @@ public sealed class AtlasExporterTests
     }
 
     [TestMethod]
+    public void Compose_AppliesSlotPaddingAsTransparentInsets()
+    {
+        var grid = new AtlasGrid(1, 1, 5, 5);
+        grid.Slots[0].Padding = 2;
+        var image = new TexturePixelBuffer(5, 5, Enumerable.Repeat(new byte[] { 70, 80, 90, 255 }, 25).SelectMany(pixel => pixel).ToArray());
+
+        var result = new AtlasExporter().Compose(grid, new Dictionary<int, TexturePixelBuffer> { [0] = image });
+        var centerPixel = ((2 * 5) + 2) * 4;
+        var adjacentPixel = ((1 * 5) + 2) * 4;
+
+        Assert.AreEqual((byte)70, result.Pixels[centerPixel]);
+        Assert.AreEqual((byte)255, result.Pixels[centerPixel + 3]);
+        Assert.AreEqual((byte)0, result.Pixels[adjacentPixel + 3]);
+    }
+
+    [TestMethod]
+    public void Compose_AppliesAtlasOuterPaddingWithoutChangingOutputDimensions()
+    {
+        var grid = new AtlasGrid(1, 1, 5, 5);
+        var image = new TexturePixelBuffer(5, 5, Enumerable.Repeat(new byte[] { 70, 80, 90, 255 }, 25).SelectMany(pixel => pixel).ToArray());
+
+        var result = new AtlasExporter().Compose(grid, new Dictionary<int, TexturePixelBuffer> { [0] = image }, atlasOuterPadding: 1);
+        var insetPixel = ((1 * 5) + 1) * 4;
+
+        Assert.AreEqual(5, result.Width);
+        Assert.AreEqual(5, result.Height);
+        Assert.AreEqual((byte)70, result.Pixels[insetPixel]);
+        Assert.AreEqual((byte)0, result.Pixels[3]);
+        Assert.AreEqual((byte)0, result.Pixels[3 * 4]);
+    }
+
+    [TestMethod]
     public void Compose_FillsEveryPixelWhenAtlasDimensionsDoNotDivideEvenlyIntoGrid()
     {
         var grid = new AtlasGrid(4, 5, 8, 11);

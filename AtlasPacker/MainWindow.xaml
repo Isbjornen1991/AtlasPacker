@@ -299,7 +299,7 @@
                                     <DataTemplate>
                                         <Grid Background="Transparent" AllowDrop="True" ClipToBounds="True" PreviewMouseLeftButtonDown="Slot_PreviewMouseLeftButtonDown" PreviewMouseMove="Slot_PreviewMouseMove" DragOver="Slot_DragOver" Drop="Slot_Drop">
                                             <Border x:Name="CellBorder" Background="#161D28" BorderBrush="#526176" BorderThickness="1" IsHitTestVisible="False" />
-                                            <Canvas Width="{Binding CellWidth}" Height="{Binding CellHeight}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True">
+                                            <Canvas Width="{Binding CellWidth}" Height="{Binding CellHeight}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True" Clip="{Binding ImageClip}">
                                                 <Image Source="{Binding Preview}" Width="{Binding ImageWidth}" Height="{Binding ImageHeight}" Canvas.Left="{Binding ImageOffsetLeft}" Canvas.Top="{Binding ImageOffsetTop}" Stretch="Fill" />
                                                 <primitives:Thumb x:Name="TransformHandle" Width="14" Height="14" Canvas.Left="{Binding TransformHandleLeft}" Canvas.Top="{Binding TransformHandleTop}" DragDelta="TransformHandle_DragDelta" Cursor="SizeNWSE" Background="#61A7FF" BorderBrush="White" BorderThickness="1" Visibility="Collapsed" />
                                             </Canvas>
@@ -422,6 +422,29 @@
                                 <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <TextBlock Text="Multiplies each slot's individual scale." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="Slot padding (all slots)" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,14,0,2" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="48" />
+                                    <ColumnDefinition Width="20" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Maximum="256" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding GlobalSlotPadding, Mode=TwoWay}" VerticalAlignment="Center" ToolTip="Padding applied inside every grid slot" />
+                                <TextBox Grid.Column="1" Text="{Binding GlobalSlotPadding, UpdateSourceTrigger=PropertyChanged}" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2" Text="px" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <TextBlock Text="Atlas outer padding" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,2" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="48" />
+                                    <ColumnDefinition Width="20" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Maximum="128" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding AtlasOuterPadding, Mode=TwoWay}" VerticalAlignment="Center" ToolTip="Transparent margin around the entire atlas" />
+                                <TextBox Grid.Column="1" Text="{Binding AtlasOuterPadding, UpdateSourceTrigger=PropertyChanged}" HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2" Text="px" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <TextBlock Text="Adds a transparent margin around the whole exported image." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                             <TextBlock Text="Click an empty area of the workspace to return to project settings." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,14,0,0" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding IsSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -481,6 +504,17 @@
                                 <Slider Grid.Column="0" Minimum="10" Maximum="400" Value="{Binding SharedScalePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSlotSelected}" ToolTip="Scale for selected slots" />
                                 <TextBox Grid.Column="1" Text="{Binding SharedScaleDisplay, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" IsEnabled="{Binding IsSlotSelected}" HorizontalContentAlignment="Right" ToolTip="Shows Mixed when selected slots have different scales" />
                                 <TextBlock Grid.Column="2" Text="%" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                            <TextBlock Text="Slot padding" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,2" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="20" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Maximum="256" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SharedSlotPadding, Mode=TwoWay}" VerticalAlignment="Center" ToolTip="Padding inside the selected grid slots" />
+                                <TextBox Grid.Column="1" Text="{Binding SharedSlotPaddingDisplay, UpdateSourceTrigger=LostFocus}" PreviewKeyDown="TransformTextBox_PreviewKeyDown" HorizontalContentAlignment="Right" ToolTip="Shows Mixed when selected slots have different padding" />
+                                <TextBlock Grid.Column="2" Text="px" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                             </Grid>
                             <Button Content="Reset selected to centered fit" Command="{Binding ResetTransformCommand}" />
                             <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}">

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AtlasCore;
 
@@ -18,6 +20,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     private int atlasHeight;
     private int horizontalSlots;
     private int verticalSlots;
+    private int atlasOuterPadding;
     private int imageSourceWidth;
     private int imageSourceHeight;
     private double cellLeft;
@@ -29,6 +32,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     private double imageOffsetLeft;
     private double imageOffsetTop;
     private double globalScale = 1.0;
+    private readonly RectangleGeometry imageClip = new();
 
     public AtlasSlotViewModel(AtlasSlot slot)
     {
@@ -92,6 +96,17 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(ScalePercent));
             OnPropertyChanged(nameof(ScaleDescription));
+            UpdateImageMetrics();
+        }
+    }
+
+    public int Padding
+    {
+        get => slot.Padding;
+        set
+        {
+            slot.Padding = value;
+            OnPropertyChanged();
             UpdateImageMetrics();
         }
     }
@@ -161,13 +176,19 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
 
     public double ImageOffsetTop => imageOffsetTop;
 
+    public Geometry ImageClip => imageClip;
+
     public double BaseImageWidth => imageSourceWidth <= 0 || cellWidth <= 0 || cellHeight <= 0
         ? 0
-        : imageSourceWidth * Math.Min(1.0, Math.Min(cellWidth / imageSourceWidth, cellHeight / imageSourceHeight)) * globalScale;
+        : imageSourceWidth * Math.Min(1.0, Math.Min(ContentWidth / imageSourceWidth, ContentHeight / imageSourceHeight)) * globalScale;
 
     public double BaseImageHeight => imageSourceWidth <= 0 || cellWidth <= 0 || cellHeight <= 0
         ? 0
-        : imageSourceHeight * Math.Min(1.0, Math.Min(cellWidth / imageSourceWidth, cellHeight / imageSourceHeight)) * globalScale;
+        : imageSourceHeight * Math.Min(1.0, Math.Min(ContentWidth / imageSourceWidth, ContentHeight / imageSourceHeight)) * globalScale;
+
+    private double ContentWidth => Math.Max(1, cellWidth - (Math.Min(Padding, Math.Max(0, (int)(cellWidth - 1) / 2)) * 2));
+
+    private double ContentHeight => Math.Max(1, cellHeight - (Math.Min(Padding, Math.Max(0, (int)(cellHeight - 1) / 2)) * 2));
 
     public double TransformHandleLeft => ImageOffsetLeft + ImageWidth - 7;
 
@@ -194,12 +215,13 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         UpdateImageMetrics();
     }
 
-    public void SetAtlasLayout(int width, int height, int columns, int rows)
+    public void SetAtlasLayout(int width, int height, int columns, int rows, int outerPadding = 0)
     {
         atlasWidth = width;
         atlasHeight = height;
         horizontalSlots = columns;
         verticalSlots = rows;
+        atlasOuterPadding = outerPadding;
         UpdateCellMetrics();
     }
 
@@ -240,12 +262,20 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
             return;
         }
 
+        var marginX = Math.Min(atlasOuterPadding, Math.Max(0, (atlasWidth - 1) / 2));
+        var marginY = Math.Min(atlasOuterPadding, Math.Max(0, (atlasHeight - 1) / 2));
+        var contentWidth = atlasWidth - (marginX * 2);
+        var contentHeight = atlasHeight - (marginY * 2);
         var column = Index % horizontalSlots;
         var row = Index / horizontalSlots;
-        cellLeft = (double)column * atlasWidth / horizontalSlots;
-        cellTop = (double)row * atlasHeight / verticalSlots;
-        cellWidth = (double)atlasWidth / horizontalSlots;
-        cellHeight = (double)atlasHeight / verticalSlots;
+        var left = marginX + (column * contentWidth / horizontalSlots);
+        var right = marginX + ((column + 1) * contentWidth / horizontalSlots);
+        var top = marginY + (row * contentHeight / verticalSlots);
+        var bottom = marginY + ((row + 1) * contentHeight / verticalSlots);
+        cellLeft = left;
+        cellTop = top;
+        cellWidth = right - left;
+        cellHeight = bottom - top;
         OnPropertyChanged(nameof(CellLeft));
         OnPropertyChanged(nameof(CellTop));
         OnPropertyChanged(nameof(CellWidth));
@@ -255,20 +285,37 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
 
     private void UpdateImageMetrics()
     {
-        if (cellWidth <= 0 || cellHeight <= 0 || imageSourceWidth <= 0 || imageSourceHeight <= 0)
+        if (cellWidth <= 0 || cellHeight <= 0)
         {
             imageWidth = 0;
             imageHeight = 0;
             imageOffsetLeft = 0;
             imageOffsetTop = 0;
+            imageClip.Rect = Rect.Empty;
         }
         else
         {
-            var fitScale = Math.Min(1.0, Math.Min(cellWidth / imageSourceWidth, cellHeight / imageSourceHeight));
-            imageWidth = imageSourceWidth * fitScale * Scale * globalScale;
-            imageHeight = imageSourceHeight * fitScale * Scale * globalScale;
-            imageOffsetLeft = ((cellWidth - imageWidth) / 2) + (OffsetX * cellWidth);
-            imageOffsetTop = ((cellHeight - imageHeight) / 2) + (OffsetY * cellHeight);
+            var horizontalPadding = Math.Min(Padding, Math.Max(0, (int)(cellWidth - 1) / 2));
+            var verticalPadding = Math.Min(Padding, Math.Max(0, (int)(cellHeight - 1) / 2));
+            var contentWidth = Math.Max(1, cellWidth - (horizontalPadding * 2));
+            var contentHeight = Math.Max(1, cellHeight - (verticalPadding * 2));
+            imageClip.Rect = new Rect(horizontalPadding, verticalPadding, contentWidth, contentHeight);
+
+            if (imageSourceWidth <= 0 || imageSourceHeight <= 0)
+            {
+                imageWidth = 0;
+                imageHeight = 0;
+                imageOffsetLeft = 0;
+                imageOffsetTop = 0;
+            }
+            else
+            {
+                var fitScale = Math.Min(1.0, Math.Min(contentWidth / imageSourceWidth, contentHeight / imageSourceHeight));
+                imageWidth = imageSourceWidth * fitScale * Scale * globalScale;
+                imageHeight = imageSourceHeight * fitScale * Scale * globalScale;
+                imageOffsetLeft = horizontalPadding + ((cellWidth - (horizontalPadding * 2) - imageWidth) / 2) + (OffsetX * cellWidth);
+                imageOffsetTop = verticalPadding + ((cellHeight - (verticalPadding * 2) - imageHeight) / 2) + (OffsetY * cellHeight);
+            }
         }
 
         OnPropertyChanged(nameof(ImageWidth));

@@ -7,13 +7,19 @@ public sealed class AtlasExporter
         IReadOnlyDictionary<int, TexturePixelBuffer> slotImages,
         IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
         Rgba32? missingImageFallback = null,
-        double globalScale = 1.0)
+        double globalScale = 1.0,
+        int atlasOuterPadding = 0)
     {
         ArgumentNullException.ThrowIfNull(grid);
         ArgumentNullException.ThrowIfNull(slotImages);
         if (!double.IsFinite(globalScale) || globalScale <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(globalScale), "Global scale must be greater than zero.");
+        }
+
+        if (atlasOuterPadding is < 0 or > 128)
+        {
+            throw new ArgumentOutOfRangeException(nameof(atlasOuterPadding), "Atlas outer padding must be between 0 and 128 pixels.");
         }
 
         var atlasPixels = new byte[checked(grid.AtlasWidth * grid.AtlasHeight * 4)];
@@ -36,24 +42,28 @@ public sealed class AtlasExporter
                 throw new ArgumentException($"Mask dimensions do not match the image in slot {slotIndex}.", nameof(slotMasks));
             }
 
-            var column = slotIndex % grid.HorizontalSlots;
-            var row = slotIndex / grid.HorizontalSlots;
-            var left = column * grid.AtlasWidth / grid.HorizontalSlots;
-            var right = (column + 1) * grid.AtlasWidth / grid.HorizontalSlots;
-            var top = row * grid.AtlasHeight / grid.VerticalSlots;
-            var bottom = (row + 1) * grid.AtlasHeight / grid.VerticalSlots;
+            var (left, top, right, bottom) = GetSlotBounds(grid, slotIndex, atlasOuterPadding);
             var slotWidth = right - left;
             var slotHeight = bottom - top;
+            var slot = grid.Slots[slotIndex];
+            var horizontalPadding = Math.Min(slot.Padding, Math.Max(0, (slotWidth - 1) / 2));
+            var verticalPadding = Math.Min(slot.Padding, Math.Max(0, (slotHeight - 1) / 2));
+            var contentLeft = left + horizontalPadding;
+            var contentTop = top + verticalPadding;
+            var contentRight = right - horizontalPadding;
+            var contentBottom = bottom - verticalPadding;
+            var contentWidth = Math.Max(1, contentRight - contentLeft);
+            var contentHeight = Math.Max(1, contentBottom - contentTop);
 
-            var fitScale = Math.Min(1.0, Math.Min((double)slotWidth / source.Width, (double)slotHeight / source.Height));
-            var imageScale = fitScale * grid.Slots[slotIndex].Scale * globalScale;
+            var fitScale = Math.Min(1.0, Math.Min((double)contentWidth / source.Width, (double)contentHeight / source.Height));
+            var imageScale = fitScale * slot.Scale * globalScale;
             var drawWidth = Math.Max(1, (int)Math.Round(source.Width * imageScale, MidpointRounding.AwayFromZero));
             var drawHeight = Math.Max(1, (int)Math.Round(source.Height * imageScale, MidpointRounding.AwayFromZero));
-            var imageLeft = left + ((slotWidth - drawWidth) / 2) + (int)Math.Round(grid.Slots[slotIndex].OffsetX * slotWidth, MidpointRounding.AwayFromZero);
-            var imageTop = top + ((slotHeight - drawHeight) / 2) + (int)Math.Round(grid.Slots[slotIndex].OffsetY * slotHeight, MidpointRounding.AwayFromZero);
+            var imageLeft = contentLeft + ((contentWidth - drawWidth) / 2) + (int)Math.Round(slot.OffsetX * slotWidth, MidpointRounding.AwayFromZero);
+            var imageTop = contentTop + ((contentHeight - drawHeight) / 2) + (int)Math.Round(slot.OffsetY * slotHeight, MidpointRounding.AwayFromZero);
 
             DrawImage(source, mask, atlasPixels, grid.AtlasWidth, drawWidth, drawHeight, imageLeft, imageTop,
-                Math.Max(left, imageLeft), Math.Max(top, imageTop), Math.Min(right, imageLeft + drawWidth), Math.Min(bottom, imageTop + drawHeight));
+                Math.Max(contentLeft, imageLeft), Math.Max(contentTop, imageTop), Math.Min(contentRight, imageLeft + drawWidth), Math.Min(contentBottom, imageTop + drawHeight));
         }
 
         if (missingImageFallback is Rgba32 fallback)
@@ -65,7 +75,7 @@ public sealed class AtlasExporter
                     continue;
                 }
 
-                FillSlot(grid, atlasPixels, slotIndex, fallback);
+                FillSlot(grid, atlasPixels, slotIndex, fallback, atlasOuterPadding);
             }
         }
 
@@ -77,7 +87,8 @@ public sealed class AtlasExporter
         IReadOnlyDictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>> slotMaps,
         ExportTemplate template,
         IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
-        double globalScale = 1.0)
+        double globalScale = 1.0,
+        int atlasOuterPadding = 0)
     {
         ArgumentNullException.ThrowIfNull(grid);
         ArgumentNullException.ThrowIfNull(slotMaps);
@@ -118,7 +129,7 @@ public sealed class AtlasExporter
             packedSlots.Add(slot.Index, new TexturePixelBuffer(width, height, packedBytes));
         }
 
-        return Compose(grid, packedSlots, globalScale: globalScale);
+        return Compose(grid, packedSlots, globalScale: globalScale, atlasOuterPadding: atlasOuterPadding);
     }
 
     private static byte[] PackRgbAndAlpha(
@@ -234,14 +245,9 @@ public sealed class AtlasExporter
         return output;
     }
 
-    private static void FillSlot(AtlasGrid grid, byte[] destination, int slotIndex, Rgba32 color)
+    private static void FillSlot(AtlasGrid grid, byte[] destination, int slotIndex, Rgba32 color, int atlasOuterPadding)
     {
-        var column = slotIndex % grid.HorizontalSlots;
-        var row = slotIndex / grid.HorizontalSlots;
-        var left = column * grid.AtlasWidth / grid.HorizontalSlots;
-        var right = (column + 1) * grid.AtlasWidth / grid.HorizontalSlots;
-        var top = row * grid.AtlasHeight / grid.VerticalSlots;
-        var bottom = (row + 1) * grid.AtlasHeight / grid.VerticalSlots;
+        var (left, top, right, bottom) = GetSlotBounds(grid, slotIndex, atlasOuterPadding);
 
         for (var y = top; y < bottom; y++)
         {
@@ -254,6 +260,21 @@ public sealed class AtlasExporter
                 destination[offset + 3] = color.Alpha;
             }
         }
+    }
+
+    private static (int Left, int Top, int Right, int Bottom) GetSlotBounds(AtlasGrid grid, int slotIndex, int atlasOuterPadding)
+    {
+        var horizontalMargin = Math.Min(atlasOuterPadding, Math.Max(0, (grid.AtlasWidth - 1) / 2));
+        var verticalMargin = Math.Min(atlasOuterPadding, Math.Max(0, (grid.AtlasHeight - 1) / 2));
+        var contentWidth = grid.AtlasWidth - (horizontalMargin * 2);
+        var contentHeight = grid.AtlasHeight - (verticalMargin * 2);
+        var column = slotIndex % grid.HorizontalSlots;
+        var row = slotIndex / grid.HorizontalSlots;
+        var left = horizontalMargin + (column * contentWidth / grid.HorizontalSlots);
+        var right = horizontalMargin + ((column + 1) * contentWidth / grid.HorizontalSlots);
+        var top = verticalMargin + (row * contentHeight / grid.VerticalSlots);
+        var bottom = verticalMargin + ((row + 1) * contentHeight / grid.VerticalSlots);
+        return (left, top, right, bottom);
     }
 
     private static void DrawImage(
