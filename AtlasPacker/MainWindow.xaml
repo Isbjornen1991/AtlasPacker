@@ -6,8 +6,8 @@
         xmlns:local="clr-namespace:AtlasPacker"
         xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
         mc:Ignorable="d"
-        Title="AtlasPacker" Height="820" Width="1400" MinHeight="640" MinWidth="1000"
-        Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterScreen">
+        Title="AtlasPacker" Height="1000" Width="1900" MinHeight="640" MinWidth="1000"
+        Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterOwner">
     <Window.Resources>
         <SolidColorBrush x:Key="PanelBrush" Color="#171E29" />
         <SolidColorBrush x:Key="PanelBorderBrush" Color="#283344" />
