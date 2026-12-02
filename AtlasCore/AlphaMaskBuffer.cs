@@ -26,6 +26,10 @@ public sealed class AlphaMaskBuffer
 
     public int Height { get; }
 
+    internal ReadOnlySpan<byte> Values => values;
+
+    internal Span<byte> MutableValues => values;
+
     public byte GetValue(int x, int y)
     {
         ValidateCoordinates(x, y);

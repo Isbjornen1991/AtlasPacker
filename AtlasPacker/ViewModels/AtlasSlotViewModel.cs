@@ -231,7 +231,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         var displayedTexture = displayMapType is TextureMapType mapType
             ? asset?.Maps.GetValueOrDefault(mapType)
             : asset?.Textures.FirstOrDefault();
-        preview = displayedTexture?.Preview;
+        preview = displayedTexture is null ? null : CreateMaskedPreview(displayedTexture, asset);
         imageSourceWidth = displayedTexture?.Width ?? 0;
         imageSourceHeight = displayedTexture?.Height ?? 0;
         isDisplayMapMissing = asset is not null && displayMapType is TextureMapType requestedMap && displayedTexture is null;
@@ -253,6 +253,56 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(OffsetYPercent));
         OnPropertyChanged(nameof(ScaleDescription));
         OnPropertyChanged(nameof(ScalePercent));
+    }
+
+    private BitmapSource CreateMaskedPreview(ImportedTextureViewModel texture, ImportedTextureGroupViewModel? group)
+    {
+        var activeLayers = slot.MaskLayers.Where(layer => layer.IsEnabled && layer.Strokes.Count > 0).Reverse().ToArray();
+        var representativeTexture = group?.Maps.GetValueOrDefault(TextureMapType.BaseColor)
+            ?? group?.Maps.GetValueOrDefault(TextureMapType.Normal)
+            ?? group?.Textures.FirstOrDefault();
+        var sourceMask = texture.Asset.ExistingAlphaMask ?? representativeTexture?.Asset.ExistingAlphaMask;
+        if (activeLayers.Length == 0 && sourceMask is null)
+        {
+            return texture.Preview;
+        }
+
+        var source = new FormatConvertedBitmap(texture.Preview, PixelFormats.Bgra32, null, 0);
+        var width = source.PixelWidth;
+        var height = source.PixelHeight;
+        var pixels = new byte[checked(width * height * 4)];
+        source.CopyPixels(pixels, width * 4, 0);
+        var maskWidth = activeLayers.FirstOrDefault()?.Width ?? sourceMask?.Width ?? texture.Width;
+        var maskHeight = activeLayers.FirstOrDefault()?.Height ?? sourceMask?.Height ?? texture.Height;
+
+        for (var y = 0; y < height; y++)
+        {
+            var sourceY = Math.Min(texture.Height - 1, (int)((long)y * texture.Height / height));
+            var layerY = Math.Min(maskHeight - 1, (int)((long)sourceY * maskHeight / texture.Height));
+            var sourceMaskY = sourceMask is null ? 0 : Math.Min(sourceMask.Height - 1, (int)((long)sourceY * sourceMask.Height / texture.Height));
+            for (var x = 0; x < width; x++)
+            {
+                var sourceX = Math.Min(texture.Width - 1, (int)((long)x * texture.Width / width));
+                var layerX = Math.Min(maskWidth - 1, (int)((long)sourceX * maskWidth / texture.Width));
+                var alpha = pixels[((y * width) + x) * 4 + 3];
+                if (sourceMask is not null)
+                {
+                    var sourceMaskX = Math.Min(sourceMask.Width - 1, (int)((long)sourceX * sourceMask.Width / texture.Width));
+                    alpha = (byte)((alpha * sourceMask.GetValue(sourceMaskX, sourceMaskY) + 127) / 255);
+                }
+
+                foreach (var layer in activeLayers)
+                {
+                    alpha = layer.ApplyToMaskValue(alpha, layerX, layerY);
+                }
+
+                pixels[((y * width) + x) * 4 + 3] = alpha;
+            }
+        }
+
+        var bitmap = BitmapSource.Create(width, height, source.DpiX, source.DpiY, PixelFormats.Bgra32, null, pixels, width * 4);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private void UpdateCellMetrics()

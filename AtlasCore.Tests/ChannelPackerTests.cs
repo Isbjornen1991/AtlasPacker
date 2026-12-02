@@ -49,7 +49,7 @@ public sealed class ChannelPackerTests
     }
 
     [TestMethod]
-    public void PackAppliesMaskToEveryOutputChannel()
+    public void PackAppliesMaskOnlyToAlphaAndPreservesPackedDataChannels()
     {
         var packer = new ChannelPacker();
         var mask = new AlphaMaskBuffer(1, 1);
@@ -63,9 +63,9 @@ public sealed class ChannelPackerTests
 
         var result = packer.Pack(1, 1, ExportTemplate.UnityOrm, channels, mask);
 
-        Assert.AreEqual((byte)50, result[0]);
-        Assert.AreEqual((byte)75, result[1]);
-        Assert.AreEqual((byte)100, result[2]);
+        Assert.AreEqual((byte)100, result[0]);
+        Assert.AreEqual((byte)150, result[1]);
+        Assert.AreEqual((byte)200, result[2]);
         Assert.AreEqual((byte)128, result[3]);
     }
 

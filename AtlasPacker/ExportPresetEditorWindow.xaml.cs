@@ -17,7 +17,8 @@ public partial class ExportPresetEditorWindow : Window, INotifyPropertyChanged
         new("Roughness", nameof(TextureMapType.Roughness)),
         new("Metallic", nameof(TextureMapType.Metallic)),
         new("Ambient Occlusion", nameof(TextureMapType.AmbientOcclusion)),
-        new("Alpha", nameof(TextureMapType.Alpha))
+        new("Alpha", nameof(TextureMapType.Alpha)),
+        new("Painted Mask", nameof(TextureMapType.PaintedMask))
     ];
 
     private static readonly IReadOnlyList<OutputTypeOption> outputTypeOptions =

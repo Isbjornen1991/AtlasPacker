@@ -14,7 +14,8 @@ public sealed class ChannelPacker
             [TextureMapType.Roughness] = 255,
             [TextureMapType.Metallic] = 0,
             [TextureMapType.AmbientOcclusion] = 255,
-            [TextureMapType.Alpha] = 255
+            [TextureMapType.Alpha] = 255,
+            [TextureMapType.PaintedMask] = 255
         };
 
     public IReadOnlyDictionary<TextureMapType, byte> FallbackValues => fallbackValues;
@@ -66,11 +67,8 @@ public sealed class ChannelPacker
                 var x = pixel % width;
                 var y = pixel / width;
                 var maskValue = alphaMask.GetValue(x, y);
-                var pixelOffset = pixel * 4;
-                for (var channel = 0; channel < 4; channel++)
-                {
-                    output[pixelOffset + channel] = (byte)((output[pixelOffset + channel] * maskValue + 127) / 255);
-                }
+                var alphaOffset = (pixel * 4) + ChannelOffset(PackedChannel.Alpha);
+                output[alphaOffset] = (byte)((output[alphaOffset] * maskValue + 127) / 255);
             }
         }
 

@@ -123,6 +123,12 @@ public sealed class AtlasExporter
                 slotMasks.TryGetValue(slot.Index, out mask);
             }
 
+            if (template.ChannelMap.TryGetValue(PackedChannel.Alpha, out var alphaMap)
+                && alphaMap == TextureMapType.PaintedMask)
+            {
+                mask = null;
+            }
+
             var packedBytes = template.RgbMap is TextureMapType rgbMapType
                 ? PackRgbAndAlpha(width, height, template, maps, rgbMapType, scalarSources, channelPacker, mask)
                 : channelPacker.Pack(width, height, template, scalarSources, mask);
@@ -172,7 +178,8 @@ public sealed class AtlasExporter
 
             for (var pixel = 0; pixel < pixelCount; pixel++)
             {
-                output[(pixel * 4) + 3] = alphaSource[pixel];
+                var pixelOffset = pixel * 4;
+                output[pixelOffset + 3] = (byte)((alphaSource[pixel] * output[pixelOffset + 3] + 127) / 255);
             }
         }
 
@@ -181,11 +188,8 @@ public sealed class AtlasExporter
             for (var pixel = 0; pixel < pixelCount; pixel++)
             {
                 var maskValue = mask.GetValue(pixel % width, pixel / width);
-                var pixelOffset = pixel * 4;
-                for (var channel = 0; channel < 4; channel++)
-                {
-                    output[pixelOffset + channel] = (byte)((output[pixelOffset + channel] * maskValue + 127) / 255);
-                }
+                var alphaOffset = (pixel * 4) + 3;
+                output[alphaOffset] = (byte)((output[alphaOffset] * maskValue + 127) / 255);
             }
         }
 
@@ -213,7 +217,7 @@ public sealed class AtlasExporter
                 output[destinationOffset] = sourcePixels[sourceOffset];
                 output[destinationOffset + 1] = sourcePixels[sourceOffset + 1];
                 output[destinationOffset + 2] = sourcePixels[sourceOffset + 2];
-                output[destinationOffset + 3] = byte.MaxValue;
+                output[destinationOffset + 3] = sourcePixels[sourceOffset + 3];
             }
         }
 

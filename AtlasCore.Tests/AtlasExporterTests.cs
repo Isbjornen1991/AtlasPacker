@@ -156,7 +156,7 @@ public sealed class AtlasExporterTests
         {
             [0] = new Dictionary<TextureMapType, TexturePixelBuffer>
             {
-                [TextureMapType.BaseColor] = new(1, 1, [10, 80, 170, 255]),
+                [TextureMapType.BaseColor] = new(1, 1, [10, 80, 170, 128]),
                 [TextureMapType.Alpha] = new(1, 1, [40, 40, 40, 255])
             }
         };
@@ -167,10 +167,66 @@ public sealed class AtlasExporterTests
 
         var result = new AtlasExporter().ComposePackedChannels(grid, slotMaps, template, masks);
 
-        Assert.AreEqual((byte)5, result.Pixels[0]);
-        Assert.AreEqual((byte)40, result.Pixels[1]);
-        Assert.AreEqual((byte)85, result.Pixels[2]);
-        Assert.AreEqual((byte)20, result.Pixels[3]);
+        Assert.AreEqual((byte)10, result.Pixels[0]);
+        Assert.AreEqual((byte)80, result.Pixels[1]);
+        Assert.AreEqual((byte)170, result.Pixels[2]);
+        Assert.AreEqual((byte)10, result.Pixels[3]);
+    }
+
+    [TestMethod]
+    public void ComposePackedChannels_AppliesMaskOnlyToAlphaAndSupportsPaintedMaskAsSource()
+    {
+        var grid = new AtlasGrid(1, 1, 1, 1);
+        grid.TryPlace("asset", 0);
+        var slotMaps = new Dictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>>
+        {
+            [0] = new Dictionary<TextureMapType, TexturePixelBuffer>
+            {
+                [TextureMapType.Roughness] = new(1, 1, [40, 40, 40, 255]),
+                [TextureMapType.PaintedMask] = new(1, 1, [80, 80, 80, 255])
+            }
+        };
+        var mask = new AlphaMaskBuffer(1, 1);
+        mask.SetValue(0, 0, 128);
+        var masks = new Dictionary<int, AlphaMaskBuffer> { [0] = mask };
+        var template = new ExportTemplate("Mask output", "_Mask", TextureMapType.Roughness, null, TextureMapType.PaintedMask);
+
+        var result = new AtlasExporter().ComposePackedChannels(grid, slotMaps, template, masks);
+
+        Assert.AreEqual((byte)40, result.Pixels[0]);
+        Assert.AreEqual((byte)255, result.Pixels[1]);
+        Assert.AreEqual((byte)80, result.Pixels[2]);
+        Assert.AreEqual((byte)128, result.Pixels[3]);
+    }
+
+    [TestMethod]
+    public void ComposePackedChannels_DoesNotApplyPaintedMaskTwiceWhenMappedToAlpha()
+    {
+        var grid = new AtlasGrid(1, 1, 1, 1);
+        grid.TryPlace("asset", 0);
+        var slotMaps = new Dictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>>
+        {
+            [0] = new Dictionary<TextureMapType, TexturePixelBuffer>
+            {
+                [TextureMapType.PaintedMask] = new(1, 1, [80, 80, 80, 255])
+            }
+        };
+        var mask = new AlphaMaskBuffer(1, 1);
+        mask.SetValue(0, 0, 80);
+        var masks = new Dictionary<int, AlphaMaskBuffer> { [0] = mask };
+        var template = new ExportTemplate("Mask alpha", "_Mask", null, null, null, TextureMapType.PaintedMask);
+
+        var result = new AtlasExporter().ComposePackedChannels(grid, slotMaps, template, masks);
+
+        Assert.AreEqual((byte)80, result.Pixels[3]);
+    }
+
+    [TestMethod]
+    public void BuiltInTemplates_DoNotMapPaintedMaskByDefault()
+    {
+        Assert.IsFalse(ExportTemplate.UnityOrm.SourceMapTypes.Contains(TextureMapType.PaintedMask));
+        Assert.IsFalse(ExportTemplate.UnrealOrm.SourceMapTypes.Contains(TextureMapType.PaintedMask));
+        Assert.IsFalse(ExportTemplate.UnityBaseColor.SourceMapTypes.Contains(TextureMapType.PaintedMask));
     }
 
     [TestMethod]

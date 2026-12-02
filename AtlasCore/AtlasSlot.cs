@@ -18,6 +18,7 @@ public sealed class AtlasSlot
     private double offsetY;
     private double scale = 1.0;
     private int padding;
+    private List<AlphaMaskLayer> maskLayers = [];
 
     public string? AssetId { get; internal set; }
 
@@ -55,7 +56,14 @@ public sealed class AtlasSlot
         set => padding = ValidatePadding(value, nameof(value));
     }
 
+    public List<AlphaMaskLayer> MaskLayers => maskLayers;
+
     public bool IsOccupied => AssetId is not null;
+
+    internal void SwapMaskLayers(AtlasSlot other)
+    {
+        (maskLayers, other.maskLayers) = (other.maskLayers, maskLayers);
+    }
 
     private static int ValidatePadding(int value, string parameterName)
     {

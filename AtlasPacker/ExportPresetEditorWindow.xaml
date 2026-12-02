@@ -94,7 +94,7 @@
         </Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,12">
             <TextBlock Text="CUSTOM EXPORT PRESETS" FontSize="14" FontWeight="Bold" />
-            <TextBlock Text="Choose whether each output preserves an RGB map with optional alpha, or packs separate maps into R, G, B, and A. Unmapped maps export as separate atlases." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock Text="Choose whether each output preserves an RGB map with optional alpha, or packs separate maps into R, G, B, and A. Unmapped imported maps export as separate atlases. Painted Mask is available as an optional source from your slot mask layers." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
         </StackPanel>
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>

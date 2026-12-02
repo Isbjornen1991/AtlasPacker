@@ -74,4 +74,33 @@ public sealed class AtlasProjectSlot
     public int InnerPadding { get; set; }
 
     public int OuterPadding { get; set; }
+
+    public List<AtlasProjectMaskLayer> MaskLayers { get; set; } = [];
+}
+
+public sealed class AtlasProjectMaskLayer
+{
+    public string Name { get; set; } = string.Empty;
+
+    public bool IsEnabled { get; set; } = true;
+
+    public List<AtlasProjectMaskStroke> Strokes { get; set; } = [];
+}
+
+public sealed class AtlasProjectMaskStroke
+{
+    public int Mode { get; set; }
+
+    public int BrushSize { get; set; }
+
+    public byte Opacity { get; set; }
+
+    public List<AtlasProjectMaskPoint> Points { get; set; } = [];
+}
+
+public sealed class AtlasProjectMaskPoint
+{
+    public int X { get; set; }
+
+    public int Y { get; set; }
 }

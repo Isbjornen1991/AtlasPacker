@@ -144,6 +144,11 @@ public sealed class AtlasGrid : IAtlasPacker
 
         var slot = slots[slotIndex];
         replacedAssetId = slot.AssetId;
+        if (!string.Equals(replacedAssetId, assetId, StringComparison.Ordinal))
+        {
+            slot.MaskLayers.Clear();
+        }
+
         slot.AssetId = assetId;
         return true;
     }
@@ -169,6 +174,7 @@ public sealed class AtlasGrid : IAtlasPacker
         }
 
         (source.AssetId, target.AssetId) = (target.AssetId, source.AssetId);
+        source.SwapMaskLayers(target);
         return true;
     }
 
@@ -195,6 +201,7 @@ public sealed class AtlasGrid : IAtlasPacker
             if (!slot.IsLocked && string.Equals(slot.AssetId, assetId, StringComparison.Ordinal))
             {
                 slot.AssetId = null;
+                slot.MaskLayers.Clear();
                 return true;
             }
         }

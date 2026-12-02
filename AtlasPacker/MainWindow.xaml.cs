@@ -449,6 +449,32 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MaskSlotButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AtlasSlotViewModel slot
+            || DataContext is not MainWindowViewModel viewModel
+            || !viewModel.TryGetMaskingData(slot.Index, out var texture, out var layers)
+            || texture is null)
+        {
+            return;
+        }
+
+        var dialog = new MaskingEditorWindow(texture, layers) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.SetSlotMaskLayers(slot.Index, dialog.ResultLayers);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            MessageBox.Show(this, $"Could not apply the mask layers: {exception.Message}", "Masking failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void TransformHandle_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (sender is not Thumb thumb || thumb.DataContext is not AtlasSlotViewModel slot || DataContext is not MainWindowViewModel viewModel)

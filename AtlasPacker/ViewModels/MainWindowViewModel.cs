@@ -31,6 +31,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string? selectedMapGroupId;
     private TextureMapType? selectedMapType;
     private bool isDragReorderMode;
+    private bool isMaskingMode;
     private string selectedDisplayChannel = "Base Color";
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
@@ -297,8 +298,44 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public bool IsDragReorderMode
     {
         get => isDragReorderMode;
-        set => SetField(ref isDragReorderMode, value);
+        set
+        {
+            if (!SetField(ref isDragReorderMode, value))
+            {
+                return;
+            }
+
+            if (value && isMaskingMode)
+            {
+                isMaskingMode = false;
+                OnPropertyChanged(nameof(IsMaskingMode));
+            }
+
+            OnPropertyChanged(nameof(ActiveModeDescription));
+        }
     }
+
+    public bool IsMaskingMode
+    {
+        get => isMaskingMode;
+        set
+        {
+            if (!SetField(ref isMaskingMode, value))
+            {
+                return;
+            }
+
+            if (value && isDragReorderMode)
+            {
+                isDragReorderMode = false;
+                OnPropertyChanged(nameof(IsDragReorderMode));
+            }
+
+            OnPropertyChanged(nameof(ActiveModeDescription));
+        }
+    }
+
+    public string ActiveModeDescription => IsMaskingMode ? "Mode: Masking" : IsDragReorderMode ? "Mode: Drag" : "Mode: Select";
 
     public double SharedScalePercent
     {
@@ -549,7 +586,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 OffsetX = slot.OffsetX,
                 OffsetY = slot.OffsetY,
                 Scale = slot.Scale,
-                Padding = slot.Padding
+                Padding = slot.Padding,
+                MaskLayers = slot.MaskLayers.Select(layer => new AtlasProjectMaskLayer
+                {
+                    Name = layer.Name,
+                    IsEnabled = layer.IsEnabled,
+                    Strokes = layer.Strokes.Select(stroke => new AtlasProjectMaskStroke
+                    {
+                        Mode = (int)stroke.Mode,
+                        BrushSize = stroke.BrushSize,
+                        Opacity = stroke.Opacity,
+                        Points = stroke.Points.Select(point => new AtlasProjectMaskPoint { X = point.X, Y = point.Y }).ToList()
+                    }).ToList()
+                }).ToList()
             }).ToList()
         };
 
@@ -628,6 +677,38 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             stagedGrid.Slots[index].Padding = slotData.Padding >= 0
                 ? slotData.Padding
                 : Math.Clamp(slotData.InnerPadding + slotData.OuterPadding, 0, 256);
+            if (slotData.MaskLayers.Count > 0)
+            {
+                if (slotData.AssetId is not string maskAssetId)
+                {
+                    throw new InvalidDataException("An unoccupied slot cannot contain mask layers.");
+                }
+
+                var group = stagedGroups.First(item => string.Equals(item.Id, maskAssetId, StringComparison.Ordinal));
+                var sourceTexture = GetMaskSourceTexture(group);
+                foreach (var layerData in slotData.MaskLayers)
+                {
+                    var layer = new AlphaMaskLayer(layerData.Name, sourceTexture.Width, sourceTexture.Height) { IsEnabled = layerData.IsEnabled };
+                    var strokes = layerData.Strokes.Select(strokeData =>
+                    {
+                        if (strokeData.Points.Any(point => point.X < 0 || point.X >= sourceTexture.Width || point.Y < 0 || point.Y >= sourceTexture.Height))
+                        {
+                            throw new InvalidDataException("A saved mask stroke contains coordinates outside its source image.");
+                        }
+
+                        var stroke = new MaskStroke((MaskPaintMode)strokeData.Mode, strokeData.BrushSize, strokeData.Opacity);
+                        foreach (var point in strokeData.Points)
+                        {
+                            stroke.Points.Add(new MaskPoint(point.X, point.Y));
+                        }
+
+                        return stroke;
+                    }).ToArray();
+                    layer.ReplaceStrokes(strokes);
+                    stagedGrid.Slots[index].MaskLayers.Add(layer);
+                }
+            }
+
             if (slotData.IsLocked)
             {
                 stagedGrid.SetSlotLocked(index, true);
@@ -726,7 +807,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 || !double.IsFinite(slot.OffsetY) || slot.OffsetY is < -0.25 or > 0.25
                 || !double.IsFinite(slot.Scale) || slot.Scale is < 0.1 or > 4.0
                 || slot.Padding is < -1 or > 256
-                || slot.InnerPadding is < 0 or > 128 || slot.OuterPadding is < 0 or > 128))
+                || slot.InnerPadding is < 0 or > 128 || slot.OuterPadding is < 0 or > 128
+                || slot.MaskLayers is null || slot.MaskLayers.Count > 256
+                || slot.AssetId is null && slot.MaskLayers.Count > 0
+                || slot.MaskLayers.Any(layer => layer is null || string.IsNullOrWhiteSpace(layer.Name)
+                    || layer.Strokes is null || layer.Strokes.Count > 100_000
+                    || layer.Strokes.Any(stroke => stroke is null || stroke.Mode is < 0 or > 1
+                        || stroke.BrushSize is < 1 or > 512 || stroke.Points is null || stroke.Points.Count is < 1 or > 1_000_000
+                        || stroke.Points.Any(point => point is null)))))
         {
             throw new InvalidDataException("The project settings or slot transforms are missing or outside supported limits.");
         }
@@ -1205,10 +1293,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .Select(mapType => Path.Combine(directory, $"{baseName}_{mapType}{extension}"))
             .ToList();
 
-        var placedMapTypes = GetPlacedMapTypes().ToHashSet();
+        var availableMapTypes = GetAvailableExportMapTypes();
         foreach (var template in SelectedExportPreset.Templates)
         {
-            if (template.SourceMapTypes.Any(placedMapTypes.Contains))
+            if (template.SourceMapTypes.Any(availableMapTypes.Contains))
             {
                 var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
                 paths.Add(Path.Combine(directory, $"{packedBaseName}{extension}"));
@@ -1255,7 +1343,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 if (group.Maps.TryGetValue(mapType, out var texture))
                 {
                     slotImages.Add(slot.Index, texture.Pixels);
-                    if (texture.Asset.ExistingAlphaMask is AlphaMaskBuffer mask)
+                    var mask = BuildEffectiveMask(slot, group, texture);
+                    if (mask is not null)
                     {
                         slotMasks.Add(slot.Index, mask);
                     }
@@ -1268,8 +1357,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             writtenPaths.Add(outputPath);
         }
 
-        var placedMapTypes = GetPlacedMapTypes().ToHashSet();
-        foreach (var template in SelectedExportPreset.Templates.Where(template => template.SourceMapTypes.Any(placedMapTypes.Contains)))
+        var availableMapTypes = GetAvailableExportMapTypes();
+        foreach (var template in SelectedExportPreset.Templates.Where(template => template.SourceMapTypes.Any(availableMapTypes.Contains)))
         {
             var slotMaps = new Dictionary<int, IReadOnlyDictionary<TextureMapType, TexturePixelBuffer>>();
             var packedMasks = new Dictionary<int, AlphaMaskBuffer>();
@@ -1278,11 +1367,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal));
                 if (group is not null)
                 {
-                    slotMaps[slot.Index] = group.Maps.ToDictionary(pair => pair.Key, pair => pair.Value.Pixels);
-                    var representative = group.Maps.GetValueOrDefault(TextureMapType.BaseColor)
-                        ?? group.Maps.GetValueOrDefault(TextureMapType.Normal)
-                        ?? group.Maps.Values.FirstOrDefault();
-                    if (representative?.Asset.ExistingAlphaMask is AlphaMaskBuffer mask)
+                    var slotMapPixels = group.Maps.ToDictionary(pair => pair.Key, pair => pair.Value.Pixels);
+                    var paintedMask = BuildPaintedMaskTexture(slot, group);
+                    if (paintedMask is not null)
+                    {
+                        slotMapPixels[TextureMapType.PaintedMask] = paintedMask;
+                    }
+
+                    slotMaps[slot.Index] = slotMapPixels;
+                    var representative = GetMaskSourceTexture(group);
+                    var mask = BuildEffectiveMask(slot, group, representative);
+                    if (mask is not null)
                     {
                         packedMasks.Add(slot.Index, mask);
                     }
@@ -1302,6 +1397,107 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         return writtenPaths;
     }
 
+    public bool TryGetMaskingData(int slotIndex, out ImportedTextureViewModel? texture, out IReadOnlyList<AlphaMaskLayer> layers)
+    {
+        texture = null;
+        layers = [];
+        if (slotIndex < 0 || slotIndex >= atlasGrid.SlotCount || atlasGrid.Slots[slotIndex].AssetId is not string assetId)
+        {
+            StatusMessage = "Select an occupied grid slot before opening Masking Mode.";
+            return false;
+        }
+
+        var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, assetId, StringComparison.Ordinal));
+        if (group is null || group.Maps.Count == 0)
+        {
+            StatusMessage = "The selected slot has no imported maps to mask.";
+            return false;
+        }
+
+        texture = GetMaskSourceTexture(group);
+        layers = atlasGrid.Slots[slotIndex].MaskLayers;
+        return true;
+    }
+
+    public void SetSlotMaskLayers(int slotIndex, IEnumerable<AlphaMaskLayer> layers)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        if (slotIndex < 0 || slotIndex >= atlasGrid.SlotCount || atlasGrid.Slots[slotIndex].AssetId is not string assetId)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slotIndex), "Mask layers can only be saved to an occupied slot.");
+        }
+
+        var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, assetId, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("The slot references a texture set that is no longer imported.");
+        var source = GetMaskSourceTexture(group);
+        var clonedLayers = layers.Select(layer => layer.Clone()).ToArray();
+        if (clonedLayers.Any(layer => layer.Width != source.Width || layer.Height != source.Height))
+        {
+            throw new ArgumentException("Every mask layer must match the selected slot image dimensions.", nameof(layers));
+        }
+
+        atlasGrid.Slots[slotIndex].MaskLayers.Clear();
+        atlasGrid.Slots[slotIndex].MaskLayers.AddRange(clonedLayers);
+        RefreshSlot(slotIndex);
+        StatusMessage = $"Saved mask layers for slot {slotIndex + 1} in the project. Save the project to persist them to disk.";
+    }
+
+    private static ImportedTextureViewModel GetMaskSourceTexture(ImportedTextureGroupViewModel group) =>
+        group.Maps.GetValueOrDefault(TextureMapType.BaseColor)
+        ?? group.Maps.GetValueOrDefault(TextureMapType.Normal)
+        ?? group.Maps.Values.First();
+
+    private static AlphaMaskBuffer? BuildEffectiveMask(AtlasSlot slot, ImportedTextureGroupViewModel group, ImportedTextureViewModel texture)
+    {
+        var representative = GetMaskSourceTexture(group);
+        var sourceMask = texture.Asset.ExistingAlphaMask ?? representative.Asset.ExistingAlphaMask;
+        var slotMask = slot.MaskLayers.Count == 0
+            ? null
+            : AlphaMaskLayer.Compose(slot.MaskLayers, representative.Width, representative.Height);
+        if (slotMask is null && sourceMask is null)
+        {
+            return null;
+        }
+
+        var result = slotMask is null
+            ? ResizeMask(sourceMask!, texture.Width, texture.Height)
+            : ResizeMask(slotMask, texture.Width, texture.Height);
+        if (sourceMask is not null)
+        {
+            var resizedSourceMask = ResizeMask(sourceMask, texture.Width, texture.Height);
+            for (var y = 0; y < result.Height; y++)
+            {
+                for (var x = 0; x < result.Width; x++)
+                {
+                    result.SetValue(x, y, (byte)((result.GetValue(x, y) * resizedSourceMask.GetValue(x, y) + 127) / 255));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static AlphaMaskBuffer ResizeMask(AlphaMaskBuffer source, int width, int height)
+    {
+        if (source.Width == width && source.Height == height)
+        {
+            return source.Clone();
+        }
+
+        var resized = new AlphaMaskBuffer(width, height);
+        for (var y = 0; y < height; y++)
+        {
+            var sourceY = Math.Min(source.Height - 1, (int)((long)y * source.Height / height));
+            for (var x = 0; x < width; x++)
+            {
+                var sourceX = Math.Min(source.Width - 1, (int)((long)x * source.Width / width));
+                resized.SetValue(x, y, source.GetValue(sourceX, sourceY));
+            }
+        }
+
+        return resized;
+    }
+
     private IEnumerable<TextureMapType> GetPlacedMapTypes()
     {
         return atlasGrid.Slots
@@ -1309,6 +1505,40 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .SelectMany(slot => ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal))?.Maps.Keys ?? [])
             .Distinct()
             .OrderBy(mapType => mapType);
+    }
+
+    private HashSet<TextureMapType> GetAvailableExportMapTypes()
+    {
+        var mapTypes = GetPlacedMapTypes().ToHashSet();
+        if (atlasGrid.Slots.Any(slot => slot.AssetId is not null && slot.MaskLayers.Count > 0))
+        {
+            mapTypes.Add(TextureMapType.PaintedMask);
+        }
+
+        return mapTypes;
+    }
+
+    private static TexturePixelBuffer? BuildPaintedMaskTexture(AtlasSlot slot, ImportedTextureGroupViewModel group)
+    {
+        if (slot.MaskLayers.Count == 0)
+        {
+            return null;
+        }
+
+        var source = GetMaskSourceTexture(group);
+        var compositeMask = AlphaMaskLayer.Compose(slot.MaskLayers, source.Width, source.Height);
+        var pixels = new byte[checked(source.Width * source.Height * 4)];
+        for (var pixel = 0; pixel < source.Width * source.Height; pixel++)
+        {
+            var value = compositeMask.GetValue(pixel % source.Width, pixel / source.Width);
+            var offset = pixel * 4;
+            pixels[offset] = value;
+            pixels[offset + 1] = value;
+            pixels[offset + 2] = value;
+            pixels[offset + 3] = byte.MaxValue;
+        }
+
+        return new TexturePixelBuffer(source.Width, source.Height, pixels);
     }
 
     private static string GetExportExtension(string baseFilePath)
@@ -1775,6 +2005,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             newGrid.Slots[index].OffsetY = oldSlots[index].OffsetY;
             newGrid.Slots[index].Scale = oldSlots[index].Scale;
             newGrid.Slots[index].Padding = oldSlots[index].Padding;
+            newGrid.Slots[index].MaskLayers.AddRange(oldSlots[index].MaskLayers.Select(layer => layer.Clone()));
             if (oldSlots[index].IsLocked)
             {
                 newGrid.SetSlotLocked(index, true);

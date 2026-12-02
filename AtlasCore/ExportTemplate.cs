@@ -7,7 +7,8 @@ public enum TextureMapType
     Roughness,
     Metallic,
     AmbientOcclusion,
-    Alpha
+    Alpha,
+    PaintedMask
 }
 
 public enum PackedChannel
