@@ -257,12 +257,11 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
 
     private BitmapSource CreateMaskedPreview(ImportedTextureViewModel texture, ImportedTextureGroupViewModel? group)
     {
-        var activeLayers = slot.MaskLayers.Where(layer => layer.IsEnabled && layer.Strokes.Count > 0).Reverse().ToArray();
         var representativeTexture = group?.Maps.GetValueOrDefault(TextureMapType.BaseColor)
             ?? group?.Maps.GetValueOrDefault(TextureMapType.Normal)
             ?? group?.Textures.FirstOrDefault();
-        var sourceMask = texture.Asset.ExistingAlphaMask ?? representativeTexture?.Asset.ExistingAlphaMask;
-        if (activeLayers.Length == 0 && sourceMask is null)
+        var sourceAlpha = texture.Asset.ExistingAlphaMask ?? representativeTexture?.Asset.ExistingAlphaMask;
+        if (!slot.MaskLayers.Any(layer => layer.IsEnabled && layer.Strokes.Count > 0) && sourceAlpha is null)
         {
             return texture.Preview;
         }
@@ -272,31 +271,15 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         var height = source.PixelHeight;
         var pixels = new byte[checked(width * height * 4)];
         source.CopyPixels(pixels, width * 4, 0);
-        var maskWidth = activeLayers.FirstOrDefault()?.Width ?? sourceMask?.Width ?? texture.Width;
-        var maskHeight = activeLayers.FirstOrDefault()?.Height ?? sourceMask?.Height ?? texture.Height;
-
-        for (var y = 0; y < height; y++)
+        var effectiveMask = AlphaMaskComposer.ComposeEffectiveMask(slot.MaskLayers, sourceAlpha, texture.Width, texture.Height);
+        var previewMask = effectiveMask is null ? null : AlphaMaskComposer.ResizeNearest(effectiveMask, width, height);
+        if (previewMask is not null)
         {
-            var sourceY = Math.Min(texture.Height - 1, (int)((long)y * texture.Height / height));
-            var layerY = Math.Min(maskHeight - 1, (int)((long)sourceY * maskHeight / texture.Height));
-            var sourceMaskY = sourceMask is null ? 0 : Math.Min(sourceMask.Height - 1, (int)((long)sourceY * sourceMask.Height / texture.Height));
-            for (var x = 0; x < width; x++)
+            for (var pixel = 0; pixel < width * height; pixel++)
             {
-                var sourceX = Math.Min(texture.Width - 1, (int)((long)x * texture.Width / width));
-                var layerX = Math.Min(maskWidth - 1, (int)((long)sourceX * maskWidth / texture.Width));
-                var alpha = pixels[((y * width) + x) * 4 + 3];
-                if (sourceMask is not null)
-                {
-                    var sourceMaskX = Math.Min(sourceMask.Width - 1, (int)((long)sourceX * sourceMask.Width / texture.Width));
-                    alpha = (byte)((alpha * sourceMask.GetValue(sourceMaskX, sourceMaskY) + 127) / 255);
-                }
-
-                foreach (var layer in activeLayers)
-                {
-                    alpha = layer.ApplyToMaskValue(alpha, layerX, layerY);
-                }
-
-                pixels[((y * width) + x) * 4 + 3] = alpha;
+                var alphaOffset = (pixel * 4) + 3;
+                var maskValue = previewMask.GetValue(pixel % width, pixel / width);
+                pixels[alphaOffset] = AlphaMaskComposer.Multiply(pixels[alphaOffset], maskValue);
             }
         }
 

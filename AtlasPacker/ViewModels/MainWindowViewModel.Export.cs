@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AtlasCore;
+using AtlasPacker.Persistence;
 
 namespace AtlasPacker.ViewModels;
 
@@ -25,7 +26,7 @@ public sealed partial class MainWindowViewModel
         }
 
         var selectedName = SelectedExportPreset.Name;
-        CustomExportPresetStore.Save(snapshot);
+        CustomExportPresetStore.Save(snapshot, customExportPresetFilePath);
         foreach (var existing in ExportPresets.Where(option => option.CustomDefinition is not null).ToArray())
         {
             ExportPresets.Remove(existing);
@@ -87,7 +88,7 @@ public sealed partial class MainWindowViewModel
         }
 
         var atlasExporter = new AtlasExporter();
-        var writtenPaths = new List<string>(outputPaths.Count);
+        var stagedOutputs = new List<(string DestinationPath, Action<string> Write)>(outputPaths.Count);
         var packedMapTypes = SelectedExportPreset.Templates.SelectMany(template => template.SourceMapTypes).ToHashSet();
         var mapTypes = GetPlacedMapTypes().Where(mapType => !packedMapTypes.Contains(mapType));
         var directory = Path.GetDirectoryName(Path.GetFullPath(baseFilePath))!;
@@ -119,8 +120,7 @@ public sealed partial class MainWindowViewModel
 
             var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100, AtlasOuterPadding);
             var outputPath = Path.Combine(directory, $"{baseName}_{mapType}{extension}");
-            WriteImage(atlas, outputPath);
-            writtenPaths.Add(outputPath);
+            stagedOutputs.Add((outputPath, stagedPath => WriteImage(atlas, stagedPath)));
         }
 
         var availableMapTypes = GetAvailableExportMapTypes();
@@ -153,10 +153,10 @@ public sealed partial class MainWindowViewModel
             var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100, AtlasOuterPadding);
             var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
             var packedOutputPath = Path.Combine(directory, $"{packedBaseName}{extension}");
-            WriteImage(packedAtlas, packedOutputPath);
-            writtenPaths.Add(packedOutputPath);
+            stagedOutputs.Add((packedOutputPath, stagedPath => WriteImage(packedAtlas, stagedPath)));
         }
 
+        var writtenPaths = AtomicFileSet.WriteAll(stagedOutputs);
         StatusMessage = extension == ".jpg"
             ? $"Exported {writtenPaths.Count} JPEG atlas image(s) to {directory}. JPEG is lossy and does not preserve transparency."
             : $"Exported {writtenPaths.Count} atlas image(s) to {directory}.";
@@ -216,52 +216,8 @@ public sealed partial class MainWindowViewModel
     private static AlphaMaskBuffer? BuildEffectiveMask(AtlasSlot slot, ImportedTextureGroupViewModel group, ImportedTextureViewModel texture)
     {
         var representative = GetMaskSourceTexture(group);
-        var sourceMask = texture.Asset.ExistingAlphaMask ?? representative.Asset.ExistingAlphaMask;
-        var slotMask = slot.MaskLayers.Count == 0
-            ? null
-            : AlphaMaskLayer.Compose(slot.MaskLayers, representative.Width, representative.Height);
-        if (slotMask is null && sourceMask is null)
-        {
-            return null;
-        }
-
-        var result = slotMask is null
-            ? ResizeMask(sourceMask!, texture.Width, texture.Height)
-            : ResizeMask(slotMask, texture.Width, texture.Height);
-        if (sourceMask is not null)
-        {
-            var resizedSourceMask = ResizeMask(sourceMask, texture.Width, texture.Height);
-            for (var y = 0; y < result.Height; y++)
-            {
-                for (var x = 0; x < result.Width; x++)
-                {
-                    result.SetValue(x, y, (byte)((result.GetValue(x, y) * resizedSourceMask.GetValue(x, y) + 127) / 255));
-                }
-            }
-        }
-
-        return result;
-    }
-
-    private static AlphaMaskBuffer ResizeMask(AlphaMaskBuffer source, int width, int height)
-    {
-        if (source.Width == width && source.Height == height)
-        {
-            return source.Clone();
-        }
-
-        var resized = new AlphaMaskBuffer(width, height);
-        for (var y = 0; y < height; y++)
-        {
-            var sourceY = Math.Min(source.Height - 1, (int)((long)y * source.Height / height));
-            for (var x = 0; x < width; x++)
-            {
-                var sourceX = Math.Min(source.Width - 1, (int)((long)x * source.Width / width));
-                resized.SetValue(x, y, source.GetValue(sourceX, sourceY));
-            }
-        }
-
-        return resized;
+        var sourceAlpha = texture.Asset.ExistingAlphaMask ?? representative.Asset.ExistingAlphaMask;
+        return AlphaMaskComposer.ComposeEffectiveMask(slot.MaskLayers, sourceAlpha, texture.Width, texture.Height);
     }
 
     private IEnumerable<TextureMapType> GetPlacedMapTypes()
@@ -286,25 +242,8 @@ public sealed partial class MainWindowViewModel
 
     private static TexturePixelBuffer? BuildPaintedMaskTexture(AtlasSlot slot, ImportedTextureGroupViewModel group)
     {
-        if (slot.MaskLayers.Count == 0)
-        {
-            return null;
-        }
-
         var source = GetMaskSourceTexture(group);
-        var compositeMask = AlphaMaskLayer.Compose(slot.MaskLayers, source.Width, source.Height);
-        var pixels = new byte[checked(source.Width * source.Height * 4)];
-        for (var pixel = 0; pixel < source.Width * source.Height; pixel++)
-        {
-            var value = compositeMask.GetValue(pixel % source.Width, pixel / source.Width);
-            var offset = pixel * 4;
-            pixels[offset] = value;
-            pixels[offset + 1] = value;
-            pixels[offset + 2] = value;
-            pixels[offset + 3] = byte.MaxValue;
-        }
-
-        return new TexturePixelBuffer(source.Width, source.Height, pixels);
+        return AlphaMaskComposer.ComposePaintedMask(slot.MaskLayers, source.Width, source.Height);
     }
 
     private static string GetExportExtension(string baseFilePath)

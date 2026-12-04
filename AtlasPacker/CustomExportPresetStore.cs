@@ -12,26 +12,28 @@ public static class CustomExportPresetStore
         "AtlasPacker",
         "ExportPresets.json");
 
-    public static IReadOnlyList<CustomExportPreset> Load()
+    public static IReadOnlyList<CustomExportPreset> Load(string? filePath = null)
     {
-        if (!File.Exists(FilePath))
+        var presetFilePath = filePath ?? FilePath;
+        if (!File.Exists(presetFilePath))
         {
             return [];
         }
 
-        var presets = JsonSerializer.Deserialize<List<CustomExportPreset>>(File.ReadAllText(FilePath))
+        var presets = JsonSerializer.Deserialize<List<CustomExportPreset>>(File.ReadAllText(presetFilePath))
             ?? throw new InvalidDataException("The custom export preset file is invalid.");
         Validate(presets);
         return presets;
     }
 
-    public static void Save(IEnumerable<CustomExportPreset> presets)
+    public static void Save(IEnumerable<CustomExportPreset> presets, string? filePath = null)
     {
         var snapshot = presets.Select(preset => preset.Clone()).ToList();
         Validate(snapshot);
-        var directory = Path.GetDirectoryName(FilePath)!;
+        var presetFilePath = filePath ?? FilePath;
+        var directory = Path.GetDirectoryName(presetFilePath)!;
         Directory.CreateDirectory(directory);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(snapshot, JsonOptions));
+        File.WriteAllText(presetFilePath, JsonSerializer.Serialize(snapshot, JsonOptions));
     }
 
     public static void Validate(IReadOnlyCollection<CustomExportPreset> presets)

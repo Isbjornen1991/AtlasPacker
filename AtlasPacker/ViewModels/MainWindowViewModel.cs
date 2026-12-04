@@ -33,9 +33,17 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     private string selectedDisplayChannel = "Base Color";
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
+    private readonly string customExportPresetFilePath;
 
-    public MainWindowViewModel()
+    public MainWindowViewModel() : this(null)
     {
+    }
+
+    public MainWindowViewModel(string? customExportPresetFilePath)
+    {
+        this.customExportPresetFilePath = customExportPresetFilePath is null
+            ? CustomExportPresetStore.FilePath
+            : Path.GetFullPath(customExportPresetFilePath);
         Slots = new ObservableCollection<AtlasSlotViewModel>(atlasGrid.Slots.Select(slot => new AtlasSlotViewModel(slot)));
         ImportedAssets = new ObservableCollection<ImportedTextureGroupViewModel>();
         UpdateCanvasLayout();
@@ -49,7 +57,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         ];
         try
         {
-            foreach (var preset in CustomExportPresetStore.Load())
+            foreach (var preset in CustomExportPresetStore.Load(this.customExportPresetFilePath))
             {
                 if (ExportPresets.Any(option => string.Equals(option.Name, preset.Name, StringComparison.OrdinalIgnoreCase)))
                 {

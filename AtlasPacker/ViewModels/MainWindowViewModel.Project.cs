@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using AtlasCore;
+using AtlasPacker.Persistence;
 
 namespace AtlasPacker.ViewModels;
 
@@ -68,7 +69,7 @@ public sealed partial class MainWindowViewModel
         };
 
         var json = JsonSerializer.Serialize(project, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(fullPath, json);
+        AtomicFileSet.WriteAll([(fullPath, stagedPath => File.WriteAllText(stagedPath, json))]);
         StatusMessage = $"Saved project to {fullPath}. Texture files remain linked at their current paths.";
     }
 
