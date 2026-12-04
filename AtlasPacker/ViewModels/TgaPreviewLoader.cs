@@ -113,18 +113,9 @@ internal static class TgaPreviewLoader
             pixels = normalized;
         }
 
-        var rgbaPixels = new byte[pixels.Length];
-        for (var offset = 0; offset < pixels.Length; offset += 4)
-        {
-            rgbaPixels[offset] = pixels[offset + 2];
-            rgbaPixels[offset + 1] = pixels[offset + 1];
-            rgbaPixels[offset + 2] = pixels[offset];
-            rgbaPixels[offset + 3] = pixels[offset + 3];
-        }
-
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         bitmap.Freeze();
-        return (CreatePreview(bitmap), width, height, new TexturePixelBuffer(width, height, rgbaPixels));
+        return (TextureBitmapUtilities.CreatePreview(bitmap), width, height, TextureBitmapUtilities.ToRgba(width, height, pixels));
     }
 
     private static void WritePixel(
@@ -177,12 +168,4 @@ internal static class TgaPreviewLoader
         }
     }
 
-    private static BitmapSource CreatePreview(BitmapSource source)
-    {
-        const int maximumPreviewDimension = 256;
-        var scale = Math.Min(1.0, (double)maximumPreviewDimension / Math.Max(source.PixelWidth, source.PixelHeight));
-        var preview = new TransformedBitmap(source, new ScaleTransform(scale, scale));
-        preview.Freeze();
-        return preview;
-    }
 }

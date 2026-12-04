@@ -62,34 +62,12 @@ public sealed class ImportedTextureViewModel
             var bgraSource = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
             var bgraPixels = new byte[checked(width * height * 4)];
             bgraSource.CopyPixels(bgraPixels, width * 4, 0);
-            pixels = ConvertBgraToRgba(width, height, bgraPixels);
-            preview = CreatePreview(frame);
+            pixels = TextureBitmapUtilities.ToRgba(width, height, bgraPixels);
+            preview = TextureBitmapUtilities.CreatePreview(frame);
         }
 
         var asset = new TextureAsset(fullPath, fullPath, width, height);
         return new ImportedTextureViewModel(asset, preview, pixels);
     }
 
-    private static TexturePixelBuffer ConvertBgraToRgba(int width, int height, byte[] bgraPixels)
-    {
-        var rgbaPixels = new byte[bgraPixels.Length];
-        for (var offset = 0; offset < bgraPixels.Length; offset += 4)
-        {
-            rgbaPixels[offset] = bgraPixels[offset + 2];
-            rgbaPixels[offset + 1] = bgraPixels[offset + 1];
-            rgbaPixels[offset + 2] = bgraPixels[offset];
-            rgbaPixels[offset + 3] = bgraPixels[offset + 3];
-        }
-
-        return new TexturePixelBuffer(width, height, rgbaPixels);
-    }
-
-    private static BitmapSource CreatePreview(BitmapSource source)
-    {
-        const int maximumPreviewDimension = 256;
-        var scale = Math.Min(1.0, (double)maximumPreviewDimension / Math.Max(source.PixelWidth, source.PixelHeight));
-        var preview = new TransformedBitmap(source, new ScaleTransform(scale, scale));
-        preview.Freeze();
-        return preview;
-    }
 }

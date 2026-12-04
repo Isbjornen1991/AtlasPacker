@@ -1,6 +1,6 @@
 namespace AtlasCore;
 
-public sealed class AtlasGrid : IAtlasPacker
+public sealed class AtlasGrid
 {
     private readonly AtlasSlot[] slots;
 
