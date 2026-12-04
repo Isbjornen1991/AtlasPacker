@@ -16,11 +16,13 @@ public partial class MainWindow : Window
     private const string SlotDragFormat = "AtlasPacker.SlotIndex";
     private Point dragStartPoint;
     private bool synchronizingImportedSelection;
+    private int maximumUndoSteps = 100;
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = new MainWindowViewModel();
+        LoadApplicationOptions();
         Loaded += (_, _) => ShowNewProjectDialog();
     }
 
@@ -106,6 +108,38 @@ public partial class MainWindow : Window
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             MessageBox.Show(this, $"Could not save custom export presets: {exception.Message}", "Export preset save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OptionsMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OptionsWindow(maximumUndoSteps) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var options = new ApplicationOptions { MaximumUndoSteps = dialog.MaximumUndoSteps };
+        try
+        {
+            ApplicationOptionsStore.Save(options);
+            maximumUndoSteps = options.MaximumUndoSteps;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show(this, $"Could not save application options: {exception.Message}", "Options save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void LoadApplicationOptions()
+    {
+        try
+        {
+            maximumUndoSteps = ApplicationOptionsStore.Load().MaximumUndoSteps;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show(this, $"Could not load application options; using the default undo limit of {maximumUndoSteps}: {exception.Message}", "Options load failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -459,7 +493,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new MaskingEditorWindow(texture, layers) { Owner = this };
+        var dialog = new MaskingEditorWindow(texture, layers, maximumUndoSteps) { Owner = this };
         if (dialog.ShowDialog() != true)
         {
             return;

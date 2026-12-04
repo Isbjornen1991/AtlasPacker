@@ -1,0 +1,39 @@
+<Window x:Class="AtlasPacker.OptionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Options" SizeToContent="WidthAndHeight" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#10151D" Foreground="#E5EAF1">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#E5EAF1" />
+            <Setter Property="Background" Value="#263448" />
+            <Setter Property="BorderBrush" Value="#354761" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Margin" Value="0,4" />
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E5EAF1" />
+        </Style>
+    </Window.Resources>
+    <Grid Width="460" Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="APPLICATION OPTIONS" FontSize="14" FontWeight="Bold" />
+            <TextBlock Text="Configure behavior that applies across projects." Foreground="#8D9AAF" Margin="0,5,0,18" />
+            <DockPanel>
+                <TextBlock Text="Maximum mask undo steps" VerticalAlignment="Center" />
+                <TextBlock x:Name="UndoStepsLabel" DockPanel.Dock="Right" Foreground="#61A7FF" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+            <Slider x:Name="UndoStepsSlider" Minimum="1" Maximum="500" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,8,0,4" ValueChanged="UndoStepsSlider_ValueChanged" />
+            <TextBlock Text="Higher limits retain more recent paint actions and use more memory. Each step represents one brush stroke." Foreground="#8D9AAF" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Content="Save" Click="Save_Click" Background="#1E4168" BorderBrush="#35699F" MinWidth="90" />
+            <Button Content="Cancel" Click="Cancel_Click" MinWidth="90" Margin="8,4,0,4" />
+        </StackPanel>
+    </Grid>
+</Window>

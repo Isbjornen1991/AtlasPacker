@@ -18,7 +18,7 @@ public sealed class AlphaMaskBuffer
 
         Width = width;
         Height = height;
-        values = new byte[width * height];
+        values = new byte[checked(width * height)];
         Array.Fill(values, byte.MaxValue);
     }
 

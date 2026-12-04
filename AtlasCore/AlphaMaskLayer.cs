@@ -9,11 +9,17 @@ public enum MaskPaintMode
     Subtract
 }
 
+public enum MaskBrushShape
+{
+    Round,
+    Square
+}
+
 public readonly record struct MaskPoint(int X, int Y);
 
 public sealed class MaskStroke
 {
-    public MaskStroke(MaskPaintMode mode, int brushSize, byte opacity)
+    public MaskStroke(MaskPaintMode mode, int brushSize, byte opacity, MaskBrushShape brushShape = MaskBrushShape.Round)
     {
         if (!Enum.IsDefined(mode))
         {
@@ -25,9 +31,15 @@ public sealed class MaskStroke
             throw new ArgumentOutOfRangeException(nameof(brushSize));
         }
 
+        if (!Enum.IsDefined(brushShape))
+        {
+            throw new ArgumentOutOfRangeException(nameof(brushShape));
+        }
+
         Mode = mode;
         BrushSize = brushSize;
         Opacity = opacity;
+        BrushShape = brushShape;
     }
 
     public MaskPaintMode Mode { get; }
@@ -36,15 +48,77 @@ public sealed class MaskStroke
 
     public byte Opacity { get; }
 
+    public MaskBrushShape BrushShape { get; }
+
     public List<MaskPoint> Points { get; } = [];
 
     public MaskStroke Clone()
     {
-        var clone = new MaskStroke(Mode, BrushSize, Opacity);
+        var clone = new MaskStroke(Mode, BrushSize, Opacity, BrushShape);
         clone.Points.AddRange(Points);
         return clone;
     }
 }
+
+public sealed class MaskStrokeDelta
+{
+    private Dictionary<int, MaskPixelTransform>? changes = [];
+    private int[] pixelIndexes = [];
+    private MaskPixelTransform[] before = [];
+
+    internal MaskStrokeDelta(AlphaMaskLayer layer, MaskStroke stroke)
+    {
+        Layer = layer;
+        Stroke = stroke;
+    }
+
+    internal AlphaMaskLayer Layer { get; }
+
+    internal MaskStroke Stroke { get; }
+
+    internal bool IsApplied { get; set; } = true;
+
+    internal bool IsSealed { get; private set; }
+
+    public int ChangedPixelCount => pixelIndexes.Length == 0 ? changes?.Count ?? 0 : pixelIndexes.Length;
+
+    internal void RecordBefore(int index, byte scale, byte offset)
+    {
+        changes?.TryAdd(index, new MaskPixelTransform(scale, offset));
+    }
+
+    internal void Seal()
+    {
+        if (IsSealed)
+        {
+            return;
+        }
+
+        IsSealed = true;
+        if (changes is null)
+        {
+            return;
+        }
+
+        pixelIndexes = new int[changes.Count];
+        before = new MaskPixelTransform[changes.Count];
+        var index = 0;
+        foreach (var (pixel, state) in changes)
+        {
+            pixelIndexes[index] = pixel;
+            before[index] = state;
+            index++;
+        }
+
+        changes = null;
+    }
+
+    internal ReadOnlySpan<int> PixelIndexes => pixelIndexes;
+
+    internal ReadOnlySpan<MaskPixelTransform> Before => before;
+}
+
+internal readonly record struct MaskPixelTransform(byte Scale, byte Offset);
 
 public sealed class AlphaMaskLayer : INotifyPropertyChanged
 {
@@ -114,23 +188,43 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
     public AlphaMaskLayer Clone()
     {
         var clone = new AlphaMaskLayer(Name, Width, Height) { IsEnabled = IsEnabled };
-        clone.ReplaceStrokes(strokes);
+        transformScale.Values.CopyTo(clone.transformScale.MutableValues);
+        transformOffset.Values.CopyTo(clone.transformOffset.MutableValues);
+        clone.strokes.AddRange(strokes.Select(stroke => stroke.Clone()));
         return clone;
     }
 
-    public MaskStroke BeginStroke(MaskPaintMode mode, int brushSize, byte opacity)
+    public MaskStroke BeginStroke(MaskPaintMode mode, int brushSize, byte opacity, MaskBrushShape brushShape = MaskBrushShape.Round)
     {
-        var stroke = new MaskStroke(mode, brushSize, opacity);
+        var stroke = new MaskStroke(mode, brushSize, opacity, brushShape);
         strokes.Add(stroke);
         return stroke;
     }
 
-    public void AddPoint(MaskStroke stroke, MaskPoint point)
+    public MaskStrokeDelta BeginStrokeEdit(MaskStroke stroke)
+    {
+        ArgumentNullException.ThrowIfNull(stroke);
+        if (strokes.Count == 0 || !ReferenceEquals(strokes[^1], stroke))
+        {
+            throw new ArgumentException("The stroke is not active on this layer.", nameof(stroke));
+        }
+
+        return new MaskStrokeDelta(this, stroke);
+    }
+
+    public void AddPoint(MaskStroke stroke, MaskPoint point) => AddPoint(stroke, point, null);
+
+    public void AddPoint(MaskStroke stroke, MaskPoint point, MaskStrokeDelta? edit)
     {
         ArgumentNullException.ThrowIfNull(stroke);
         if (strokes.Count == 0 || !ReferenceEquals(strokes[^1], stroke))
         {
             throw new ArgumentException("The stroke is not the active stroke for this layer.", nameof(stroke));
+        }
+
+        if (edit is not null && (edit.Layer != this || !ReferenceEquals(edit.Stroke, stroke) || !edit.IsApplied || edit.IsSealed))
+        {
+            throw new ArgumentException("The stroke edit does not match the active stroke.", nameof(edit));
         }
 
         if (point.X < 0 || point.X >= Width || point.Y < 0 || point.Y >= Height)
@@ -139,7 +233,45 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
         }
 
         stroke.Points.Add(point);
-        PaintDab(stroke.Mode, point.X, point.Y, stroke.BrushSize, stroke.Opacity);
+        PaintDab(stroke.Mode, point.X, point.Y, stroke.BrushSize, stroke.Opacity, stroke.BrushShape, edit);
+    }
+
+    public void CompleteStrokeEdit(MaskStrokeDelta edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (edit.Layer != this || !edit.IsApplied || edit.IsSealed)
+        {
+            throw new ArgumentException("The stroke edit cannot be completed in its current state.", nameof(edit));
+        }
+
+        edit.Seal();
+    }
+
+    public void UndoStroke(MaskStrokeDelta edit)
+    {
+        ValidateEdit(edit, isApplied: true);
+        if (strokes.Count == 0 || !ReferenceEquals(strokes[^1], edit.Stroke))
+        {
+            throw new InvalidOperationException("Only the most recent stroke on this layer can be undone.");
+        }
+
+        ApplyTransformChanges(edit, edit.Before);
+        strokes.RemoveAt(strokes.Count - 1);
+        edit.IsApplied = false;
+        OnPropertyChanged(nameof(Strokes));
+    }
+
+    public void RedoStroke(MaskStrokeDelta edit)
+    {
+        ValidateEdit(edit, isApplied: false);
+        strokes.Add(edit.Stroke);
+        foreach (var point in edit.Stroke.Points)
+        {
+            PaintDab(edit.Stroke.Mode, point.X, point.Y, edit.Stroke.BrushSize, edit.Stroke.Opacity, edit.Stroke.BrushShape, null);
+        }
+
+        edit.IsApplied = true;
+        OnPropertyChanged(nameof(Strokes));
     }
 
     public byte ApplyToMaskValue(byte value, int x, int y)
@@ -166,7 +298,7 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
             strokes.Add(copy);
             foreach (var point in copy.Points)
             {
-                PaintDab(copy.Mode, point.X, point.Y, copy.BrushSize, copy.Opacity);
+                PaintDab(copy.Mode, point.X, point.Y, copy.BrushSize, copy.Opacity, copy.BrushShape, null);
             }
         }
 
@@ -203,7 +335,28 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
-    private void PaintDab(MaskPaintMode mode, int centerX, int centerY, int brushSize, byte opacity)
+    private void ValidateEdit(MaskStrokeDelta edit, bool isApplied)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (edit.Layer != this || edit.IsApplied != isApplied || !edit.IsSealed
+            || edit.ChangedPixelCount == 0 && edit.Stroke.Points.Count == 0)
+        {
+            throw new ArgumentException("The stroke edit is not in the expected state for this operation.", nameof(edit));
+        }
+    }
+
+    private void ApplyTransformChanges(MaskStrokeDelta edit, ReadOnlySpan<MaskPixelTransform> states)
+    {
+        var indexes = edit.PixelIndexes;
+        for (var index = 0; index < indexes.Length; index++)
+        {
+            var pixel = indexes[index];
+            transformScale.MutableValues[pixel] = states[index].Scale;
+            transformOffset.MutableValues[pixel] = states[index].Offset;
+        }
+    }
+
+    private void PaintDab(MaskPaintMode mode, int centerX, int centerY, int brushSize, byte opacity, MaskBrushShape brushShape, MaskStrokeDelta? edit)
     {
         var radius = Math.Max(0.5, brushSize / 2.0);
         var left = Math.Max(0, (int)Math.Floor(centerX - radius));
@@ -214,9 +367,11 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
         {
             for (var x = left; x <= right; x++)
             {
-                var deltaX = x - centerX;
-                var deltaY = y - centerY;
-                var distance = Math.Sqrt((deltaX * deltaX) + (deltaY * deltaY));
+                var deltaX = Math.Abs(x - centerX);
+                var deltaY = Math.Abs(y - centerY);
+                var distance = brushShape == MaskBrushShape.Round
+                    ? Math.Sqrt((deltaX * deltaX) + (deltaY * deltaY))
+                    : Math.Max(deltaX, deltaY);
                 var edgeCoverage = Math.Clamp(radius + 0.5 - distance, 0, 1);
                 if (edgeCoverage <= 0)
                 {
@@ -224,13 +379,20 @@ public sealed class AlphaMaskLayer : INotifyPropertyChanged
                 }
 
                 var coverage = (byte)Math.Clamp((int)Math.Round(opacity * edgeCoverage), 0, 255);
-                var scale = transformScale.GetValue(x, y);
-                var offset = transformOffset.GetValue(x, y);
+                var pixel = (y * Width) + x;
+                var scale = transformScale.MutableValues[pixel];
+                var offset = transformOffset.MutableValues[pixel];
                 var inverseCoverage = 255 - coverage;
                 var nextScale = (scale * inverseCoverage + 127) / 255;
                 var nextOffset = (offset * inverseCoverage + (mode == MaskPaintMode.Add ? coverage * 255 : 0) + 127) / 255;
-                transformScale.SetValue(x, y, (byte)nextScale);
-                transformOffset.SetValue(x, y, (byte)Math.Clamp(nextOffset, 0, 255 - nextScale));
+                var nextState = new MaskPixelTransform((byte)nextScale, (byte)Math.Clamp(nextOffset, 0, 255 - nextScale));
+                if (edit is not null)
+                {
+                    edit.RecordBefore(pixel, scale, offset);
+                }
+
+                transformScale.MutableValues[pixel] = nextState.Scale;
+                transformOffset.MutableValues[pixel] = nextState.Offset;
             }
         }
     }

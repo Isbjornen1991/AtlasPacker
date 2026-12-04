@@ -148,6 +148,8 @@
             <MenuItem Header="Edit">
                 <MenuItem Header="Drag Mode" IsCheckable="True" IsChecked="{Binding IsDragReorderMode, Mode=TwoWay}" />
                 <MenuItem Header="Masking Mode" IsCheckable="True" IsChecked="{Binding IsMaskingMode, Mode=TwoWay}" />
+                <Separator />
+                <MenuItem Header="Options..." Click="OptionsMenu_Click" />
             </MenuItem>
             <MenuItem Header="View" />
             <MenuItem Header="Help" />

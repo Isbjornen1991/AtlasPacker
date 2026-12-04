@@ -34,6 +34,54 @@ public sealed class AlphaMaskLayerTests
     }
 
     [TestMethod]
+    public void StrokeDelta_UndoAndRedoRestoreOnlyChangedPixels()
+    {
+        var layer = new AlphaMaskLayer("Paint", 16, 16);
+        var earlierStroke = layer.BeginStroke(MaskPaintMode.Subtract, 1, byte.MaxValue);
+        layer.AddPoint(earlierStroke, new MaskPoint(1, 1));
+        var stroke = layer.BeginStroke(MaskPaintMode.Subtract, 1, byte.MaxValue);
+        var edit = layer.BeginStrokeEdit(stroke);
+        layer.AddPoint(stroke, new MaskPoint(5, 5), edit);
+        layer.AddPoint(stroke, new MaskPoint(10, 10), edit);
+        layer.CompleteStrokeEdit(edit);
+
+        Assert.AreEqual(2, edit.ChangedPixelCount);
+        Assert.AreEqual((byte)0, layer.ApplyToMaskValue(byte.MaxValue, 5, 5));
+        Assert.AreEqual((byte)0, layer.ApplyToMaskValue(byte.MaxValue, 10, 10));
+
+        layer.UndoStroke(edit);
+
+        Assert.AreEqual(1, layer.Strokes.Count);
+        Assert.AreEqual((byte)0, layer.ApplyToMaskValue(byte.MaxValue, 1, 1));
+        Assert.AreEqual(byte.MaxValue, layer.ApplyToMaskValue(byte.MaxValue, 5, 5));
+        Assert.AreEqual(byte.MaxValue, layer.ApplyToMaskValue(byte.MaxValue, 10, 10));
+
+        layer.RedoStroke(edit);
+
+        Assert.AreEqual(2, layer.Strokes.Count);
+        Assert.AreEqual((byte)0, layer.ApplyToMaskValue(byte.MaxValue, 5, 5));
+        Assert.AreEqual((byte)0, layer.ApplyToMaskValue(byte.MaxValue, 10, 10));
+    }
+
+    [TestMethod]
+    public void SquareBrush_CoversCornersOutsideRoundBrushAndClonePreservesShape()
+    {
+        var roundLayer = new AlphaMaskLayer("Round", 7, 7);
+        var roundStroke = roundLayer.BeginStroke(MaskPaintMode.Subtract, 3, byte.MaxValue);
+        roundLayer.AddPoint(roundStroke, new MaskPoint(3, 3));
+
+        var squareLayer = new AlphaMaskLayer("Square", 7, 7);
+        var squareStroke = squareLayer.BeginStroke(MaskPaintMode.Subtract, 3, byte.MaxValue, MaskBrushShape.Square);
+        squareLayer.AddPoint(squareStroke, new MaskPoint(3, 3));
+        var clone = squareLayer.Clone();
+
+        Assert.IsTrue(roundLayer.ApplyToMaskValue(byte.MaxValue, 2, 2) > 0);
+        Assert.AreEqual((byte)0, squareLayer.ApplyToMaskValue(byte.MaxValue, 2, 2));
+        Assert.AreEqual(MaskBrushShape.Square, clone.Strokes[0].BrushShape);
+        Assert.AreEqual((byte)0, clone.ApplyToMaskValue(byte.MaxValue, 2, 2));
+    }
+
+    [TestMethod]
     public void Compose_IgnoresDisabledLayers()
     {
         var layer = new AlphaMaskLayer("Disabled", 3, 3) { IsEnabled = false };
@@ -53,12 +101,21 @@ public sealed class AlphaMaskLayerTests
         layer.AddPoint(stroke, new MaskPoint(1, 1));
 
         var clone = layer.Clone();
-        layer.ReplaceStrokes([]);
 
         Assert.AreEqual("Paint", clone.Name);
         Assert.IsFalse(clone.IsEnabled);
         Assert.AreEqual(1, clone.Strokes.Count);
         Assert.AreEqual((byte)127, clone.ApplyToMaskValue(byte.MaxValue, 1, 1));
+        Assert.AreEqual(1, clone.Strokes[0].Points.Count);
+
+        clone.ReplaceStrokes([]);
+
+        Assert.AreEqual((byte)127, layer.ApplyToMaskValue(byte.MaxValue, 1, 1));
+        Assert.AreEqual(byte.MaxValue, clone.ApplyToMaskValue(byte.MaxValue, 1, 1));
+
+        layer.ReplaceStrokes([]);
+
+        Assert.AreEqual(byte.MaxValue, layer.ApplyToMaskValue(byte.MaxValue, 1, 1));
         Assert.AreEqual(0, layer.Strokes.Count);
     }
 }

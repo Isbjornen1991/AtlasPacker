@@ -14,6 +14,7 @@ public partial class MaskingEditorWindow : Window
     private readonly ImportedTextureViewModel texture;
     private readonly Stack<UndoRecord> undoStack = new();
     private readonly Stack<UndoRecord> redoStack = new();
+    private readonly int maximumUndoSteps;
     private bool isPainting;
     private MaskPaintMode paintMode = MaskPaintMode.Add;
     private readonly int previewWidth;
@@ -22,13 +23,22 @@ public partial class MaskingEditorWindow : Window
     private readonly WriteableBitmap maskPreviewBitmap;
     private AlphaMaskLayer? currentLayer;
     private MaskStroke? currentStroke;
-    private List<MaskStroke>? strokesBeforeCurrent;
+    private MaskStrokeDelta? currentStrokeDelta;
     private Point lastPaintPoint;
+    private Point lastCompletedPaintPoint;
+    private bool hasLastCompletedPaintPoint;
+    private MaskBrushShape brushShape = MaskBrushShape.Round;
 
-    public MaskingEditorWindow(ImportedTextureViewModel texture, IEnumerable<AlphaMaskLayer> layers)
+    public MaskingEditorWindow(ImportedTextureViewModel texture, IEnumerable<AlphaMaskLayer> layers, int maximumUndoSteps = 100)
     {
         this.texture = texture ?? throw new ArgumentNullException(nameof(texture));
         ArgumentNullException.ThrowIfNull(layers);
+        if (maximumUndoSteps is < 1 or > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumUndoSteps), "Maximum undo steps must be between 1 and 500.");
+        }
+
+        this.maximumUndoSteps = maximumUndoSteps;
         InitializeComponent();
         DataContext = this;
         Layers = new ObservableCollection<AlphaMaskLayer>(layers.Select(layer => layer.Clone()));
@@ -77,6 +87,15 @@ public partial class MaskingEditorWindow : Window
     {
         paintMode = MaskPaintMode.Subtract;
         UpdatePaintModeButtons();
+    }
+
+    private void BrushShapeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        brushShape = BrushShapeComboBox.SelectedIndex == 1 ? MaskBrushShape.Square : MaskBrushShape.Round;
+        if (IsInitialized && PaintCanvas.IsMouseOver)
+        {
+            UpdateBrushCursor(Mouse.GetPosition(PaintCanvas));
+        }
     }
 
     private void AddLayerButton_Click(object sender, RoutedEventArgs e)
@@ -145,6 +164,7 @@ public partial class MaskingEditorWindow : Window
     private void LayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         currentLayer = LayersList.SelectedItem as AlphaMaskLayer;
+        hasLastCompletedPaintPoint = false;
     }
 
     private void PaintCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -160,12 +180,16 @@ public partial class MaskingEditorWindow : Window
             return;
         }
 
-        strokesBeforeCurrent = currentLayer.Strokes.Select(stroke => stroke.Clone()).ToList();
         var strokeMode = paintMode == MaskPaintMode.Add ? MaskPaintMode.Subtract : MaskPaintMode.Add;
-        currentStroke = currentLayer.BeginStroke(strokeMode, (int)BrushSizeSlider.Value, (byte)Math.Round(BrushStrengthSlider.Value * 255 / 100));
+        currentStroke = currentLayer.BeginStroke(strokeMode, (int)Math.Round(BrushSizeSlider.Value), (byte)Math.Round(BrushStrengthSlider.Value * 255 / 100), brushShape);
+        currentStrokeDelta = currentLayer.BeginStrokeEdit(currentStroke);
         isPainting = true;
         PaintCanvas.CaptureMouse();
-        AddPaintPoint(point, point);
+        var lineStart = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && hasLastCompletedPaintPoint
+            ? lastCompletedPaintPoint
+            : point;
+        AddPaintPoint(lineStart, point);
+        UpdateBrushCursor(point);
         e.Handled = true;
     }
 
@@ -184,7 +208,8 @@ public partial class MaskingEditorWindow : Window
 
     private void PaintCanvas_MouseLeave(object sender, MouseEventArgs e)
     {
-        BrushCursor.Visibility = Visibility.Collapsed;
+        RoundBrushCursor.Visibility = Visibility.Collapsed;
+        SquareBrushCursor.Visibility = Visibility.Collapsed;
     }
 
     private void PaintCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -223,7 +248,7 @@ public partial class MaskingEditorWindow : Window
                 Math.Clamp((int)Math.Round(y), 0, texture.Height - 1));
             if (currentStroke.Points.Count == 0 || currentStroke.Points[^1] != pixel)
             {
-                currentLayer.AddPoint(currentStroke, pixel);
+                currentLayer.AddPoint(currentStroke, pixel, currentStrokeDelta);
                 minimumX = Math.Min(minimumX, pixel.X);
                 minimumY = Math.Min(minimumY, pixel.Y);
                 maximumX = Math.Max(maximumX, pixel.X);
@@ -231,7 +256,9 @@ public partial class MaskingEditorWindow : Window
             }
         }
 
-        lastPaintPoint = to;
+        lastPaintPoint = new Point(
+            Math.Clamp(to.X, 0, texture.Width - 1),
+            Math.Clamp(to.Y, 0, texture.Height - 1));
         if (maximumX >= minimumX && maximumY >= minimumY)
         {
             var margin = (int)Math.Ceiling(radius) + 1;
@@ -252,15 +279,18 @@ public partial class MaskingEditorWindow : Window
             PaintCanvas.ReleaseMouseCapture();
         }
 
-        if (currentLayer is not null && currentStroke is not null && currentStroke.Points.Count > 0 && strokesBeforeCurrent is not null)
+        if (currentLayer is not null && currentStroke is not null && currentStrokeDelta is not null && currentStroke.Points.Count > 0)
         {
-            undoStack.Push(new UndoRecord(currentLayer, strokesBeforeCurrent));
+            currentLayer.CompleteStrokeEdit(currentStrokeDelta);
+            PushUndoRecord(new UndoRecord(currentLayer, currentStrokeDelta));
             redoStack.Clear();
             UpdateHistoryButtons();
+            lastCompletedPaintPoint = lastPaintPoint;
+            hasLastCompletedPaintPoint = true;
         }
 
         currentStroke = null;
-        strokesBeforeCurrent = null;
+        currentStrokeDelta = null;
         UpdateMaskPreview();
     }
 
@@ -273,8 +303,8 @@ public partial class MaskingEditorWindow : Window
         }
 
         var record = undoStack.Pop();
-        redoStack.Push(new UndoRecord(record.Layer, record.Layer.Strokes.Select(stroke => stroke.Clone()).ToList()));
-        record.Layer.ReplaceStrokes(record.Strokes);
+        record.Layer.UndoStroke(record.Delta);
+        redoStack.Push(record);
         UpdateHistoryButtons();
         UpdateMaskPreview();
     }
@@ -288,8 +318,8 @@ public partial class MaskingEditorWindow : Window
         }
 
         var record = redoStack.Pop();
-        undoStack.Push(new UndoRecord(record.Layer, record.Layer.Strokes.Select(stroke => stroke.Clone()).ToList()));
-        record.Layer.ReplaceStrokes(record.Strokes);
+        record.Layer.RedoStroke(record.Delta);
+        PushUndoRecord(record);
         UpdateHistoryButtons();
         UpdateMaskPreview();
     }
@@ -318,8 +348,6 @@ public partial class MaskingEditorWindow : Window
         if (IsInitialized)
         {
             UpdateBrushLabels();
-            BrushCursor.Width = BrushSizeSlider.Value;
-            BrushCursor.Height = BrushSizeSlider.Value;
             if (PaintCanvas.IsMouseOver)
             {
                 UpdateBrushCursor(Mouse.GetPosition(PaintCanvas));
@@ -335,6 +363,14 @@ public partial class MaskingEditorWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.X && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)
+        {
+            paintMode = paintMode == MaskPaintMode.Add ? MaskPaintMode.Subtract : MaskPaintMode.Add;
+            UpdatePaintModeButtons();
+            e.Handled = true;
+            return;
+        }
+
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0)
         {
             return;
@@ -369,26 +405,40 @@ public partial class MaskingEditorWindow : Window
 
     private void UpdateBrushCursor(Point point)
     {
-        if (isPainting && currentStroke is not null)
-        {
-            BrushCursor.Width = currentStroke.BrushSize;
-            BrushCursor.Height = currentStroke.BrushSize;
-        }
-        else
-        {
-            BrushCursor.Width = BrushSizeSlider.Value;
-            BrushCursor.Height = BrushSizeSlider.Value;
-        }
-
-        Canvas.SetLeft(BrushCursor, point.X - (BrushCursor.Width / 2));
-        Canvas.SetTop(BrushCursor, point.Y - (BrushCursor.Height / 2));
-        BrushCursor.Visibility = IsInsideTexture(point) ? Visibility.Visible : Visibility.Collapsed;
+        var size = isPainting && currentStroke is not null
+            ? currentStroke.BrushSize
+            : Math.Round(BrushSizeSlider.Value);
+        var shape = isPainting && currentStroke is not null ? currentStroke.BrushShape : brushShape;
+        FrameworkElement cursor = shape == MaskBrushShape.Round ? RoundBrushCursor : SquareBrushCursor;
+        RoundBrushCursor.Visibility = Visibility.Collapsed;
+        SquareBrushCursor.Visibility = Visibility.Collapsed;
+        cursor.Width = size;
+        cursor.Height = size;
+        Canvas.SetLeft(cursor, point.X - (size / 2));
+        Canvas.SetTop(cursor, point.Y - (size / 2));
+        cursor.Visibility = IsInsideTexture(point) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdatePaintModeButtons()
     {
         AddModeButton.Background = paintMode == MaskPaintMode.Add ? new SolidColorBrush(Color.FromRgb(45, 98, 70)) : new SolidColorBrush(Color.FromRgb(38, 52, 72));
         SubtractModeButton.Background = paintMode == MaskPaintMode.Subtract ? new SolidColorBrush(Color.FromRgb(120, 55, 55)) : new SolidColorBrush(Color.FromRgb(38, 52, 72));
+    }
+
+    private void PushUndoRecord(UndoRecord record)
+    {
+        undoStack.Push(record);
+        if (undoStack.Count <= maximumUndoSteps)
+        {
+            return;
+        }
+
+        var retainedRecords = undoStack.Take(maximumUndoSteps).Reverse().ToArray();
+        undoStack.Clear();
+        foreach (var retainedRecord in retainedRecords)
+        {
+            undoStack.Push(retainedRecord);
+        }
     }
 
     private void UpdateHistoryButtons()
@@ -468,5 +518,5 @@ public partial class MaskingEditorWindow : Window
         return bitmap;
     }
 
-    private sealed record UndoRecord(AlphaMaskLayer Layer, List<MaskStroke> Strokes);
+    private sealed record UndoRecord(AlphaMaskLayer Layer, MaskStrokeDelta Delta);
 }

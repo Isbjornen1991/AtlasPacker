@@ -595,6 +595,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                     {
                         Mode = (int)stroke.Mode,
                         BrushSize = stroke.BrushSize,
+                        BrushShape = (int)stroke.BrushShape,
                         Opacity = stroke.Opacity,
                         Points = stroke.Points.Select(point => new AtlasProjectMaskPoint { X = point.X, Y = point.Y }).ToList()
                     }).ToList()
@@ -696,7 +697,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                             throw new InvalidDataException("A saved mask stroke contains coordinates outside its source image.");
                         }
 
-                        var stroke = new MaskStroke((MaskPaintMode)strokeData.Mode, strokeData.BrushSize, strokeData.Opacity);
+                        var stroke = new MaskStroke((MaskPaintMode)strokeData.Mode, strokeData.BrushSize, strokeData.Opacity, (MaskBrushShape)strokeData.BrushShape);
                         foreach (var point in strokeData.Points)
                         {
                             stroke.Points.Add(new MaskPoint(point.X, point.Y));
@@ -813,7 +814,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 || slot.MaskLayers.Any(layer => layer is null || string.IsNullOrWhiteSpace(layer.Name)
                     || layer.Strokes is null || layer.Strokes.Count > 100_000
                     || layer.Strokes.Any(stroke => stroke is null || stroke.Mode is < 0 or > 1
-                        || stroke.BrushSize is < 1 or > 512 || stroke.Points is null || stroke.Points.Count is < 1 or > 1_000_000
+                        || stroke.BrushSize is < 1 or > 512 || stroke.BrushShape is < 0 or > 1
+                        || stroke.Points is null || stroke.Points.Count is < 1 or > 1_000_000
                         || stroke.Points.Any(point => point is null)))))
         {
             throw new InvalidDataException("The project settings or slot transforms are missing or outside supported limits.");

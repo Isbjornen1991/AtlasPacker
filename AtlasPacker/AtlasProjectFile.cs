@@ -93,6 +93,8 @@ public sealed class AtlasProjectMaskStroke
 
     public int BrushSize { get; set; }
 
+    public int BrushShape { get; set; }
+
     public byte Opacity { get; set; }
 
     public List<AtlasProjectMaskPoint> Points { get; set; } = [];

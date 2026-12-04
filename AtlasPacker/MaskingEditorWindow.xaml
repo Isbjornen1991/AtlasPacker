@@ -39,8 +39,8 @@
         <Border Grid.Column="0" Background="#171E29" BorderBrush="#283344" BorderThickness="1" CornerRadius="8" Padding="5" Margin="0,0,8,0">
             <StackPanel VerticalAlignment="Top">
                 <TextBlock Text="BRUSH" FontSize="10" FontWeight="Bold" Foreground="#8D9AAF" HorizontalAlignment="Center" Margin="0,4,0,8" />
-                <Button x:Name="AddModeButton" Content="＋" FontSize="18" Click="AddModeButton_Click" ToolTip="Add mask: hide the image under the brush" />
-                <Button x:Name="SubtractModeButton" Content="−" FontSize="18" Click="SubtractModeButton_Click" ToolTip="Subtract mask: restore the image under the brush" />
+                <Button x:Name="AddModeButton" Content="＋" FontSize="18" Click="AddModeButton_Click" ToolTip="Add mask: hide the image under the brush (X toggles modes)" />
+                <Button x:Name="SubtractModeButton" Content="−" FontSize="18" Click="SubtractModeButton_Click" ToolTip="Subtract mask: restore the image under the brush (X toggles modes)" />
                 <Border Height="1" Background="#354761" Margin="3,8" />
                 <Button x:Name="UndoButton" Content="↶" FontSize="18" Click="UndoButton_Click" ToolTip="Undo last brush stroke (Ctrl+Z)" IsEnabled="False" />
                 <Button x:Name="RedoButton" Content="↷" FontSize="18" Click="RedoButton_Click" ToolTip="Redo brush stroke (Ctrl+Y)" IsEnabled="False" />
@@ -56,11 +56,16 @@
                 <TextBlock x:Name="TextureTitle" DockPanel.Dock="Left" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <TextBlock Text="Brush" Foreground="#8D9AAF" VerticalAlignment="Center" Margin="0,0,5,0" />
-                    <Slider x:Name="BrushSizeSlider" Minimum="1" Maximum="256" Value="48" Width="110" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrushSettings_ValueChanged" />
+                    <Slider x:Name="BrushSizeSlider" Minimum="1" Maximum="256" Value="48" Width="180" ValueChanged="BrushSettings_ValueChanged" ToolTip="Brush size in pixels (drag for smooth adjustment)" />
                     <TextBlock x:Name="BrushSizeLabel" Width="42" VerticalAlignment="Center" TextAlignment="Right" />
                     <TextBlock Text="Strength" Foreground="#8D9AAF" VerticalAlignment="Center" Margin="12,0,5,0" />
                     <Slider x:Name="BrushStrengthSlider" Minimum="1" Maximum="100" Value="100" Width="90" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrushSettings_ValueChanged" />
                     <TextBlock x:Name="BrushStrengthLabel" Width="40" VerticalAlignment="Center" TextAlignment="Right" />
+                    <TextBlock Text="Shape" Foreground="#8D9AAF" VerticalAlignment="Center" Margin="12,0,5,0" />
+                    <ComboBox x:Name="BrushShapeComboBox" Width="88" SelectedIndex="0" SelectionChanged="BrushShapeComboBox_SelectionChanged" ToolTip="Brush shape">
+                        <ComboBoxItem Content="Round" />
+                        <ComboBoxItem Content="Square" />
+                    </ComboBox>
                 </StackPanel>
             </DockPanel>
             <Border Grid.Row="1" Background="#202631" BorderBrush="#354761" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
@@ -68,7 +73,8 @@
                     <Canvas x:Name="PaintCanvas" Background="#202631" MouseLeftButtonDown="PaintCanvas_MouseLeftButtonDown" MouseMove="PaintCanvas_MouseMove" MouseLeftButtonUp="PaintCanvas_MouseLeftButtonUp" LostMouseCapture="PaintCanvas_LostMouseCapture" MouseLeave="PaintCanvas_MouseLeave" PreviewMouseWheel="PaintCanvas_PreviewMouseWheel">
                         <Image x:Name="TextureImage" Stretch="Fill" IsHitTestVisible="False" />
                         <Image x:Name="MaskOverlayImage" Stretch="Fill" IsHitTestVisible="False" />
-                        <Ellipse x:Name="BrushCursor" Width="48" Height="48" Stroke="#FFFFFF" StrokeThickness="1.5" Fill="#2288CCFF" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Ellipse x:Name="RoundBrushCursor" Width="48" Height="48" Stroke="#FFFFFF" StrokeThickness="1.5" Fill="#2288CCFF" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Rectangle x:Name="SquareBrushCursor" Width="48" Height="48" Stroke="#FFFFFF" StrokeThickness="1.5" Fill="#2288CCFF" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Canvas>
                 </ScrollViewer>
             </Border>
