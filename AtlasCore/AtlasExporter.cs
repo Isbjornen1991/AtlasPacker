@@ -88,7 +88,8 @@ public sealed class AtlasExporter
         ExportTemplate template,
         IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
         double globalScale = 1.0,
-        int atlasOuterPadding = 0)
+        int atlasOuterPadding = 0,
+        IReadOnlyDictionary<TextureMapType, byte>? fallbackOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(grid);
         ArgumentNullException.ThrowIfNull(slotMaps);
@@ -113,7 +114,10 @@ public sealed class AtlasExporter
             {
                 if (maps.TryGetValue(mapType, out var map))
                 {
-                    scalarSources[mapType] = RasterizeScalarMap(map, width, height, channelPacker.FallbackValues[mapType]);
+                    var fallbackValue = fallbackOverrides is not null && fallbackOverrides.TryGetValue(mapType, out var configuredValue)
+                        ? configuredValue
+                        : ChannelPacker.GetFallbackValue(mapType);
+                    scalarSources[mapType] = RasterizeScalarMap(map, width, height, fallbackValue);
                 }
             }
 
@@ -130,8 +134,8 @@ public sealed class AtlasExporter
             }
 
             var packedBytes = template.RgbMap is TextureMapType rgbMapType
-                ? PackRgbAndAlpha(width, height, template, maps, rgbMapType, scalarSources, channelPacker, mask)
-                : channelPacker.Pack(width, height, template, scalarSources, mask);
+                ? PackRgbAndAlpha(width, height, template, maps, rgbMapType, scalarSources, channelPacker, mask, fallbackOverrides)
+                : channelPacker.Pack(width, height, template, scalarSources, mask, fallbackOverrides);
             packedSlots.Add(slot.Index, new TexturePixelBuffer(width, height, packedBytes));
         }
 
@@ -146,13 +150,17 @@ public sealed class AtlasExporter
         TextureMapType rgbMapType,
         IReadOnlyDictionary<TextureMapType, byte[]> scalarSources,
         ChannelPacker channelPacker,
-        AlphaMaskBuffer? mask)
+        AlphaMaskBuffer? mask,
+        IReadOnlyDictionary<TextureMapType, byte>? fallbackOverrides)
     {
         var pixelCount = checked(width * height);
         var output = new byte[checked(pixelCount * 4)];
+        var fallbackValue = fallbackOverrides is not null && fallbackOverrides.TryGetValue(rgbMapType, out var configuredFallback)
+            ? configuredFallback
+            : ChannelPacker.GetFallbackValue(rgbMapType);
         var fallbackColor = rgbMapType == TextureMapType.Normal
             ? new Rgba32(ChannelPacker.NormalX, ChannelPacker.NeutralNormalY, ChannelPacker.NeutralNormalZ, byte.MaxValue)
-            : new Rgba32(channelPacker.FallbackValues[rgbMapType], channelPacker.FallbackValues[rgbMapType], channelPacker.FallbackValues[rgbMapType], byte.MaxValue);
+            : new Rgba32(fallbackValue, fallbackValue, fallbackValue, byte.MaxValue);
         for (var pixel = 0; pixel < pixelCount; pixel++)
         {
             var pixelOffset = pixel * 4;
@@ -173,7 +181,10 @@ public sealed class AtlasExporter
             if (!scalarSources.TryGetValue(alphaMapType, out var alphaSource))
             {
                 alphaSource = new byte[pixelCount];
-                Array.Fill(alphaSource, channelPacker.FallbackValues[alphaMapType]);
+                var alphaFallbackValue = fallbackOverrides is not null && fallbackOverrides.TryGetValue(alphaMapType, out var configuredAlphaFallback)
+                    ? configuredAlphaFallback
+                    : ChannelPacker.GetFallbackValue(alphaMapType);
+                Array.Fill(alphaSource, alphaFallbackValue);
             }
 
             for (var pixel = 0; pixel < pixelCount; pixel++)

@@ -83,6 +83,109 @@ public sealed class ApplicationWorkflowTests
     }
 
     [TestMethod]
+    public void LoadProject_VersionOneRestoresLegacyMapIndexAndDefaultChannels()
+    {
+        using var directory = new TemporaryDirectory();
+        var imagePath = directory.FilePath("legacy.bmp");
+        var projectPath = directory.FilePath("legacy.atlaspack");
+        WriteBmp(imagePath, 10, 20, 30);
+        var legacyProject = new AtlasProjectFile
+        {
+            Version = 1,
+            AtlasWidth = 256,
+            AtlasHeight = 256,
+            HorizontalSlots = 1,
+            VerticalSlots = 1,
+            AssetGroups =
+            [
+                new AtlasProjectAssetGroup
+                {
+                    Id = "legacy-group",
+                    DisplayName = "Legacy",
+                    Textures = [new AtlasProjectTexture { SourcePath = Path.GetFileName(imagePath), MapType = 0 }]
+                }
+            ],
+            Slots = [new AtlasProjectSlot { Index = 0, AssetId = "legacy-group" }]
+        };
+        File.WriteAllText(projectPath, JsonSerializer.Serialize(legacyProject));
+
+        var viewModel = new MainWindowViewModel(directory.FilePath("presets.json"));
+        viewModel.LoadProject(projectPath);
+
+        Assert.IsTrue(viewModel.ImportedAssets.Single().Maps.ContainsKey(TextureMapType.BaseColor));
+        Assert.IsTrue(viewModel.TextureChannels.Any(channel => channel.MapType == TextureMapType.BaseColor));
+        Assert.AreEqual("Legacy", viewModel.ImportedAssets.Single().DisplayName);
+    }
+
+    [TestMethod]
+    public void SaveCustomExportPresets_RejectsColorChannelInGrayscaleOutput()
+    {
+        using var directory = new TemporaryDirectory();
+        var presetPath = directory.FilePath("presets.json");
+        var viewModel = new MainWindowViewModel(presetPath);
+        var preset = new CustomExportPreset("Invalid grayscale output",
+        [
+            new CustomExportTexture
+            {
+                Suffix = "_Invalid",
+                OutputType = CustomExportOutputType.SeparateChannels,
+                RedMap = nameof(TextureMapType.BaseColor)
+            }
+        ]);
+
+        var exception = Assert.ThrowsExactly<InvalidDataException>(() => viewModel.SaveCustomExportPresets([preset]));
+
+        StringAssert.Contains(exception.Message, "grayscale");
+        Assert.IsFalse(File.Exists(presetPath));
+    }
+
+    [TestMethod]
+    public void SaveCustomExportPresets_AllowsScalarMapInSeparateChannelOutput()
+    {
+        using var directory = new TemporaryDirectory();
+        var presetPath = directory.FilePath("presets.json");
+        var viewModel = new MainWindowViewModel(presetPath);
+        var preset = new CustomExportPreset("Valid scalar output",
+        [
+            new CustomExportTexture
+            {
+                Suffix = "_Scalar",
+                OutputType = CustomExportOutputType.SeparateChannels,
+                RedMap = nameof(TextureMapType.Roughness),
+                AlphaMap = nameof(TextureMapType.PaintedMask)
+            }
+        ]);
+
+        viewModel.SaveCustomExportPresets([preset]);
+
+        var savedPreset = CustomExportPresetStore.Load(presetPath).Single();
+        Assert.AreEqual(nameof(TextureMapType.Roughness), savedPreset.Textures.Single().RedMap);
+        Assert.AreEqual(nameof(TextureMapType.PaintedMask), savedPreset.Textures.Single().AlphaMap);
+    }
+
+    [TestMethod]
+    public void SaveCustomExportPresets_RejectsScalarChannelInRgbOutput()
+    {
+        using var directory = new TemporaryDirectory();
+        var presetPath = directory.FilePath("presets.json");
+        var viewModel = new MainWindowViewModel(presetPath);
+        var preset = new CustomExportPreset("Invalid RGB output",
+        [
+            new CustomExportTexture
+            {
+                Suffix = "_Invalid",
+                OutputType = CustomExportOutputType.RgbAndAlpha,
+                RgbMap = nameof(TextureMapType.Roughness)
+            }
+        ]);
+
+        var exception = Assert.ThrowsExactly<InvalidDataException>(() => viewModel.SaveCustomExportPresets([preset]));
+
+        StringAssert.Contains(exception.Message, "RGB-capable");
+        Assert.IsFalse(File.Exists(presetPath));
+    }
+
+    [TestMethod]
     public void CustomPreset_IsPersistedAndRoutesPackedExportToExpectedPath()
     {
         using var directory = new TemporaryDirectory();
@@ -110,6 +213,50 @@ public sealed class ApplicationWorkflowTests
         CollectionAssert.AreEqual(new[] { expectedOutputPath }, writtenPaths.ToArray());
         Assert.IsTrue(File.Exists(expectedOutputPath));
         Assert.IsTrue(viewModel.ExportPresets.Any(option => option.Name == preset.Name));
+    }
+
+    [TestMethod]
+    public void CustomChannel_IsDetectedImportedAvailableForExportAndPersistedWithFormat()
+    {
+        using var directory = new TemporaryDirectory();
+        var imagePath = directory.FilePath("decal_transmission.bmp");
+        var projectPath = directory.FilePath("custom-channel.atlaspack");
+        var presetPath = directory.FilePath("presets.json");
+        WriteBmp(imagePath, 200, 150, 100);
+
+        var viewModel = new MainWindowViewModel(presetPath);
+        viewModel.StartNewProject(256, 256, 1, 1, "Custom", "Multiple channels");
+        var transmission = new TextureChannelDefinition("custom:transmission", "Transmission", TextureChannelFormat.Rgb16F);
+        viewModel.ApplyTextureChannels(viewModel.TextureChannels.Append(transmission));
+        viewModel.ImportImages([imagePath]);
+
+        var importedGroup = viewModel.ImportedAssets.Single();
+        Assert.IsTrue(importedGroup.Maps.ContainsKey(transmission.MapType));
+        Assert.AreEqual("Transmission", importedGroup.MapItems.Single().ChannelName);
+        Assert.IsTrue(viewModel.DisplayChannels.Contains("Transmission"));
+
+        var preset = new CustomExportPreset("Emissive output",
+        [
+            new CustomExportTexture
+            {
+                Suffix = "_Emissive",
+                OutputType = CustomExportOutputType.RgbAndAlpha,
+                RgbMap = transmission.Id,
+                AlphaMap = string.Empty
+            }
+        ]);
+        viewModel.SaveCustomExportPresets([preset]);
+        viewModel.SelectedExportPreset = viewModel.ExportPresets.Single(option => option.Name == preset.Name);
+        viewModel.SaveProject(projectPath);
+
+        var loadedViewModel = new MainWindowViewModel(presetPath);
+        loadedViewModel.LoadProject(projectPath);
+
+        var loadedChannel = loadedViewModel.TextureChannels.Single(channel => channel.Id == transmission.Id);
+        Assert.AreEqual("Transmission", loadedChannel.Name);
+        Assert.AreEqual(TextureChannelFormat.Rgb16F, loadedChannel.Format);
+        Assert.IsTrue(loadedViewModel.ImportedAssets.Single().Maps.ContainsKey(loadedChannel.MapType));
+        Assert.AreEqual(transmission.Id, loadedViewModel.SelectedExportPreset.CustomDefinition!.Textures.Single().RgbMap);
     }
 
     [TestMethod]

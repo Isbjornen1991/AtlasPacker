@@ -32,6 +32,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     private bool isMaskingMode;
     private string selectedDisplayChannel = "Base Color";
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
+    private readonly ObservableCollection<TextureChannelDefinition> textureChannels = [];
+    private readonly ObservableCollection<string> displayChannels = [];
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
     private readonly string customExportPresetFilePath;
 
@@ -46,9 +48,19 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             : Path.GetFullPath(customExportPresetFilePath);
         Slots = new ObservableCollection<AtlasSlotViewModel>(atlasGrid.Slots.Select(slot => new AtlasSlotViewModel(slot)));
         ImportedAssets = new ObservableCollection<ImportedTextureGroupViewModel>();
+        ImportedAssets.CollectionChanged += (_, args) =>
+        {
+            if (args.NewItems is not null)
+            {
+                foreach (ImportedTextureGroupViewModel group in args.NewItems)
+                {
+                    group.ChannelNameResolver = ResolveChannelName;
+                }
+            }
+        };
         UpdateCanvasLayout();
         AtlasResolutions = [256, 512, 1024, 2048, 4096];
-        DisplayChannels = ["Base Color", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Alpha"];
+        SetTextureChannels(TextureChannelDefinition.CreateDefaults());
         ExportPresets =
         [
             new ExportPresetOption("Separate map atlases", null),
@@ -100,7 +112,9 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     public IReadOnlyList<int> AtlasResolutions { get; }
 
-    public IReadOnlyList<string> DisplayChannels { get; }
+    public ObservableCollection<string> DisplayChannels => displayChannels;
+
+    public ObservableCollection<TextureChannelDefinition> TextureChannels => textureChannels;
 
     public string SelectedDisplayChannel
     {
@@ -288,7 +302,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     public bool HasSelectedImportedMap => selectedMapGroupId is not null && selectedMapType.HasValue;
 
     public string SelectedImportedMapDescription => GetSelectedImportedMap() is { } selectedMap
-        ? $"{selectedMap.MapType}: {selectedMap.Texture.DisplayName}"
+        ? $"{ResolveChannelName(selectedMap.MapType)}: {selectedMap.Texture.DisplayName}"
         : "Select a map inside a folder to replace or reimport it.";
 
     public int UsedSlotCount => atlasGrid.Slots.Count(slot => slot.IsOccupied);
@@ -519,6 +533,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             throw new ArgumentOutOfRangeException("New project settings are outside supported ranges or use different locked resolutions.");
         }
 
+        if (ImportedAssets.Count == 0)
+        {
+            SetTextureChannels(TextureChannelDefinition.CreateDefaults());
+        }
         IsResolutionLocked = lockResolution;
         HorizontalSlots = columns;
         VerticalSlots = rows;
@@ -567,7 +585,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
                 var texture = ImportedTextureViewModel.Load(fullPath);
                 ImportedTextureGroupViewModel selectedGroup;
-                if (TextureMapNameParser.TryParse(Path.GetFileName(fullPath), out var assetName, out var mapType))
+                var filenameChannels = textureChannels.Select(channel => new KeyValuePair<string, TextureMapType>(channel.Name, channel.MapType));
+                if (TextureMapNameParser.TryParse(Path.GetFileName(fullPath), filenameChannels, out var assetName, out var mapType))
                 {
                     var existingGroup = ImportedAssets.FirstOrDefault(group => group.IsAutomaticGroup && string.Equals(group.DisplayName, assetName, StringComparison.OrdinalIgnoreCase));
                     if (existingGroup is not null && existingGroup.TryAdd(mapType, texture))
@@ -952,13 +971,15 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         return true;
     }
 
-    private static ImportedTextureGroupViewModel CreateSingleTextureGroup(
+    private ImportedTextureGroupViewModel CreateSingleTextureGroup(
         ImportedTextureViewModel texture,
         string displayName,
         TextureMapType? mapType)
     {
         var group = new ImportedTextureGroupViewModel(texture.Id, displayName, false);
-        group.TryAdd(mapType ?? TextureMapType.BaseColor, texture);
+        var defaultMapType = textureChannels.FirstOrDefault(channel => channel.MapType == TextureMapType.BaseColor)?.MapType
+            ?? textureChannels.First().MapType;
+        group.TryAdd(mapType ?? defaultMapType, texture);
         return group;
     }
 
@@ -1198,16 +1219,78 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    private TextureMapType GetSelectedDisplayMapType() => SelectedDisplayChannel switch
+    private TextureMapType GetSelectedDisplayMapType() => textureChannels
+        .FirstOrDefault(channel => string.Equals(channel.Name, SelectedDisplayChannel, StringComparison.Ordinal))?.MapType
+        ?? throw new InvalidOperationException($"Unsupported display channel '{SelectedDisplayChannel}'.");
+
+    public void ApplyTextureChannels(IEnumerable<TextureChannelDefinition> channels)
     {
-        "Base Color" => TextureMapType.BaseColor,
-        "Normal" => TextureMapType.Normal,
-        "Roughness" => TextureMapType.Roughness,
-        "Metallic" => TextureMapType.Metallic,
-        "Ambient Occlusion" => TextureMapType.AmbientOcclusion,
-        "Alpha" => TextureMapType.Alpha,
-        _ => throw new InvalidOperationException($"Unsupported display channel '{SelectedDisplayChannel}'.")
-    };
+        ArgumentNullException.ThrowIfNull(channels);
+        var snapshot = channels.Select(channel => channel.Clone()).ToArray();
+        foreach (var channel in snapshot)
+        {
+            channel.Name = channel.Name.Trim();
+        }
+        ValidateTextureChannels(snapshot);
+        var channelIds = snapshot.Select(channel => channel.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var removedChannels = textureChannels.Where(channel => !channelIds.Contains(channel.Id)).Select(channel => channel.MapType).ToHashSet();
+        if (ImportedAssets.SelectMany(group => group.Maps.Keys).Any(removedChannels.Contains)
+            || GetCustomExportPresets().SelectMany(preset => preset.Textures).Any(texture =>
+                new[] { texture.RgbMap, texture.RedMap, texture.GreenMap, texture.BlueMap, texture.AlphaMap }
+                    .Any(name => TextureMapType.TryParse(name, out var mapType) && removedChannels.Contains(mapType))))
+        {
+            throw new InvalidOperationException("A channel currently used by imported maps or custom export presets cannot be removed.");
+        }
+
+        SetTextureChannels(snapshot);
+    }
+
+    private void SetTextureChannels(IEnumerable<TextureChannelDefinition> channels)
+    {
+        var selectedName = selectedDisplayChannel;
+        textureChannels.Clear();
+        foreach (var channel in channels)
+        {
+            textureChannels.Add(channel.Clone());
+        }
+
+        displayChannels.Clear();
+        foreach (var channel in textureChannels)
+        {
+            displayChannels.Add(channel.Name);
+        }
+
+        selectedDisplayChannel = displayChannels.Contains(selectedName, StringComparer.Ordinal)
+            ? selectedName
+            : displayChannels.FirstOrDefault() ?? string.Empty;
+        OnPropertyChanged(nameof(SelectedDisplayChannel));
+        foreach (var group in ImportedAssets)
+        {
+            group.RefreshChannelNames();
+        }
+        RefreshSlotPreviews();
+    }
+
+    private string ResolveChannelName(TextureMapType mapType) => textureChannels.FirstOrDefault(channel => channel.MapType == mapType)?.Name
+        ?? (mapType == TextureMapType.BaseColor ? "Base Color"
+            : mapType == TextureMapType.AmbientOcclusion ? "Ambient Occlusion"
+            : mapType == TextureMapType.PaintedMask ? "Painted Mask"
+            : mapType.ToString());
+
+    private static void ValidateTextureChannels(IReadOnlyCollection<TextureChannelDefinition> channels)
+    {
+        if (channels.Count == 0 || channels.Any(channel => string.IsNullOrWhiteSpace(channel.Id)
+            || string.IsNullOrWhiteSpace(channel.Name) || !Enum.IsDefined(channel.Format) || !Enum.IsDefined(channel.Fallback)))
+        {
+            throw new InvalidDataException("Texture channels need valid names, IDs, formats, and fallback values.");
+        }
+
+        if (channels.Select(channel => channel.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != channels.Count
+            || channels.Select(channel => channel.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != channels.Count)
+        {
+            throw new InvalidDataException("Texture channel names and IDs must be unique.");
+        }
+    }
 
     private void ToggleSelectedSlotLock()
     {

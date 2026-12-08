@@ -7,7 +7,7 @@
         xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
         mc:Ignorable="d"
         Title="AtlasPacker" Height="1000" Width="1900" MinHeight="640" MinWidth="1000"
-        Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterOwner">
+        Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterScreen" WindowState="Maximized">
     <Window.Resources>
         <SolidColorBrush x:Key="PanelBrush" Color="#171E29" />
         <SolidColorBrush x:Key="PanelBorderBrush" Color="#283344" />
@@ -149,6 +149,7 @@
                 <MenuItem Header="Drag Mode" IsCheckable="True" IsChecked="{Binding IsDragReorderMode, Mode=TwoWay}" />
                 <MenuItem Header="Masking Mode" IsCheckable="True" IsChecked="{Binding IsMaskingMode, Mode=TwoWay}" />
                 <Separator />
+                <MenuItem Header="Texture Set Settings..." Click="TextureSetSettingsMenu_Click" />
                 <MenuItem Header="Options..." Click="OptionsMenu_Click" />
             </MenuItem>
             <MenuItem Header="View" />
@@ -412,6 +413,7 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                             <Button Content="Manage export presets…" Click="ExportPresetsMenu_Click" Width="220" HorizontalAlignment="Left" />
+                            <Button Content="Texture Set Settings…" Click="TextureSetSettingsMenu_Click" Width="220" HorizontalAlignment="Left" />
                             <TextBlock Text="Grid columns × rows" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBox Width="58" Text="{Binding HorizontalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Columns" />

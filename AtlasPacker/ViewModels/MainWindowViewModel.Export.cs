@@ -16,7 +16,9 @@ public sealed partial class MainWindowViewModel
     public void SaveCustomExportPresets(IEnumerable<CustomExportPreset> presets)
     {
         var snapshot = presets.Select(preset => preset.Clone()).ToArray();
-        CustomExportPresetStore.Validate(snapshot);
+        var channelFormats = TextureChannels.ToDictionary(channel => channel.Id, channel => channel.Format, StringComparer.OrdinalIgnoreCase);
+        var availableMapNames = channelFormats.Keys.Append(nameof(TextureMapType.PaintedMask)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        CustomExportPresetStore.Validate(snapshot, availableMapNames, channelFormats);
         var builtInNames = ExportPresets.Where(option => option.Template is not null || option.CustomDefinition is null)
             .Select(option => option.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +28,7 @@ public sealed partial class MainWindowViewModel
         }
 
         var selectedName = SelectedExportPreset.Name;
-        CustomExportPresetStore.Save(snapshot, customExportPresetFilePath);
+        CustomExportPresetStore.Save(snapshot, customExportPresetFilePath, availableMapNames, channelFormats);
         foreach (var existing in ExportPresets.Where(option => option.CustomDefinition is not null).ToArray())
         {
             ExportPresets.Remove(existing);
@@ -150,7 +152,7 @@ public sealed partial class MainWindowViewModel
                 }
             }
 
-            var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100, AtlasOuterPadding);
+            var packedAtlas = atlasExporter.ComposePackedChannels(atlasGrid, slotMaps, template, packedMasks, GlobalScalePercent / 100, AtlasOuterPadding, GetTextureFallbackValues());
             var packedBaseName = Path.GetFileNameWithoutExtension(template.CreateFileName(baseName));
             var packedOutputPath = Path.Combine(directory, $"{packedBaseName}{extension}");
             stagedOutputs.Add((packedOutputPath, stagedPath => WriteImage(packedAtlas, stagedPath)));
@@ -226,7 +228,7 @@ public sealed partial class MainWindowViewModel
             .Where(slot => slot.AssetId is not null)
             .SelectMany(slot => ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal))?.Maps.Keys ?? [])
             .Distinct()
-            .OrderBy(mapType => mapType);
+            .OrderBy(mapType => mapType.Name, StringComparer.OrdinalIgnoreCase);
     }
 
     private HashSet<TextureMapType> GetAvailableExportMapTypes()
@@ -327,13 +329,28 @@ public sealed partial class MainWindowViewModel
         writer.Write(bgraPixels);
     }
 
-    private static Rgba32 GetMapFallback(TextureMapType mapType)
-    {
-        return mapType switch
+    private IReadOnlyDictionary<TextureMapType, byte> GetTextureFallbackValues() => TextureChannels
+        .ToDictionary(channel => channel.MapType, channel => channel.Fallback switch
         {
-            TextureMapType.Normal => new Rgba32(128, 128, 255),
-            TextureMapType.Roughness or TextureMapType.AmbientOcclusion or TextureMapType.Alpha => new Rgba32(255, 255, 255),
-            _ => new Rgba32(0, 0, 0)
+            TextureChannelFallback.Black => (byte)0,
+            TextureChannelFallback.White or TextureChannelFallback.NeutralNormal => byte.MaxValue,
+            _ => (byte)128
+        });
+
+    private Rgba32 GetMapFallback(TextureMapType mapType)
+    {
+        if (mapType == TextureMapType.Normal)
+        {
+            return new Rgba32(128, 128, 255);
+        }
+
+        var definition = TextureChannels.FirstOrDefault(channel => channel.MapType == mapType);
+        var value = definition?.Fallback switch
+        {
+            TextureChannelFallback.Black => (byte)0,
+            TextureChannelFallback.White or TextureChannelFallback.NeutralNormal => byte.MaxValue,
+            _ => (byte)128
         };
+        return new Rgba32(value, value, value);
     }
 }

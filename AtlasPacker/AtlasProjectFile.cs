@@ -2,7 +2,7 @@ namespace AtlasPacker;
 
 public sealed class AtlasProjectFile
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     public int AtlasWidth { get; set; }
 
@@ -32,9 +32,22 @@ public sealed class AtlasProjectFile
 
     public CustomExportPresetProjectData? CustomExportPreset { get; set; }
 
+    public List<AtlasProjectChannel> TextureChannels { get; set; } = [];
+
     public List<AtlasProjectAssetGroup> AssetGroups { get; set; } = [];
 
     public List<AtlasProjectSlot> Slots { get; set; } = [];
+}
+
+public sealed class AtlasProjectChannel
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public TextureChannelFormat Format { get; set; }
+
+    public TextureChannelFallback Fallback { get; set; }
 }
 
 public sealed class AtlasProjectAssetGroup
@@ -52,7 +65,9 @@ public sealed class AtlasProjectTexture
 {
     public string SourcePath { get; set; } = string.Empty;
 
-    public int MapType { get; set; }
+    public int MapType { get; set; } = -1;
+
+    public string MapName { get; set; } = string.Empty;
 }
 
 public sealed class AtlasProjectSlot

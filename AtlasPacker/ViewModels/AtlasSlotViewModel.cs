@@ -363,8 +363,8 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
 
     private static string FormatMapName(TextureMapType mapType) => mapType switch
     {
-        TextureMapType.BaseColor => "Base Color",
-        TextureMapType.AmbientOcclusion => "Ambient Occlusion",
+        var map when map == TextureMapType.BaseColor => "Base Color",
+        var map when map == TextureMapType.AmbientOcclusion => "Ambient Occlusion",
         _ => mapType.ToString()
     };
 

@@ -4,19 +4,21 @@ namespace AtlasCore.Tests;
 public sealed class TextureMapNameParserTests
 {
     [DataTestMethod]
-    [DataRow("allianceflag_base.png", "allianceflag", TextureMapType.BaseColor)]
-    [DataRow("allianceflag_roughness.tga", "allianceflag", TextureMapType.Roughness)]
-    [DataRow("allianceflag_NORMAL.jpg", "allianceflag", TextureMapType.Normal)]
-    [DataRow("allianceflag-metallic.png", "allianceflag", TextureMapType.Metallic)]
-    [DataRow("allianceflag.AO.png", "allianceflag", TextureMapType.AmbientOcclusion)]
-    [DataRow("allianceflag_opacity.tif", "allianceflag", TextureMapType.Alpha)]
-    public void TryParse_RecognizesCommonMapSuffixes(string fileName, string expectedName, TextureMapType expectedType)
+    [DataRow("allianceflag_base.png", "allianceflag", "BaseColor")]
+    [DataRow("allianceflag_roughness.tga", "allianceflag", "Roughness")]
+    [DataRow("allianceflag_NORMAL.jpg", "allianceflag", "Normal")]
+    [DataRow("allianceflag-metallic.png", "allianceflag", "Metallic")]
+    [DataRow("allianceflag.AO.png", "allianceflag", "AmbientOcclusion")]
+    [DataRow("allianceflag_emission.tif", "allianceflag", "Emissive")]
+    [DataRow("allianceflag_displacement.exr", "allianceflag", "Height")]
+    [DataRow("allianceflag_opacity.tif", "allianceflag", "Alpha")]
+    public void TryParse_RecognizesCommonMapSuffixes(string fileName, string expectedName, string expectedTypeName)
     {
         var parsed = TextureMapNameParser.TryParse(fileName, out var assetName, out var mapType);
 
         Assert.IsTrue(parsed);
         Assert.AreEqual(expectedName, assetName);
-        Assert.AreEqual(expectedType, mapType);
+        Assert.AreEqual(new TextureMapType(expectedTypeName), mapType);
     }
 
     [TestMethod]

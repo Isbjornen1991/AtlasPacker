@@ -25,7 +25,8 @@ public sealed class ChannelPacker
         int height,
         ExportTemplate template,
         IReadOnlyDictionary<TextureMapType, byte[]>? channelSources,
-        AlphaMaskBuffer? alphaMask = null)
+        AlphaMaskBuffer? alphaMask = null,
+        IReadOnlyDictionary<TextureMapType, byte>? fallbackOverrides = null)
     {
         if (width <= 0)
         {
@@ -51,7 +52,7 @@ public sealed class ChannelPacker
         Array.Fill(output, byte.MaxValue);
         foreach (var channel in template.ChannelMap)
         {
-            var source = GetSource(channel.Value, channelSources, pixelCount);
+            var source = GetSource(channel.Value, channelSources, pixelCount, fallbackOverrides);
             var targetOffset = ChannelOffset(channel.Key);
 
             for (var pixel = 0; pixel < pixelCount; pixel++)
@@ -78,7 +79,8 @@ public sealed class ChannelPacker
     private static byte[] GetSource(
         TextureMapType mapType,
         IReadOnlyDictionary<TextureMapType, byte[]> channelSources,
-        int pixelCount)
+        int pixelCount,
+        IReadOnlyDictionary<TextureMapType, byte>? fallbackOverrides)
     {
         if (channelSources.TryGetValue(mapType, out var source))
         {
@@ -91,9 +93,14 @@ public sealed class ChannelPacker
         }
 
         var sourceFallback = new byte[pixelCount];
-        Array.Fill(sourceFallback, fallbackValues[mapType]);
+        var fallbackValue = fallbackOverrides is not null && fallbackOverrides.TryGetValue(mapType, out var configuredValue)
+            ? configuredValue
+            : GetFallbackValue(mapType);
+        Array.Fill(sourceFallback, fallbackValue);
         return sourceFallback;
     }
+
+    public static byte GetFallbackValue(TextureMapType mapType) => fallbackValues.TryGetValue(mapType, out var value) ? value : (byte)128;
 
     private static int ChannelOffset(PackedChannel channel)
     {

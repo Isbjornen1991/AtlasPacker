@@ -101,7 +101,7 @@ public sealed class CustomExportTexture : INotifyPropertyChanged
     }
 
     private static TextureMapType? ParseMap(string value) =>
-        Enum.TryParse<TextureMapType>(value, out var mapType) ? mapType : null;
+        TextureMapType.TryParse(value, out var mapType) ? mapType : null;
 
     private void SetField(ref string field, string? value, [CallerMemberName] string? propertyName = null)
     {

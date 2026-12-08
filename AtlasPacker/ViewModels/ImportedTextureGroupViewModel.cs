@@ -11,6 +11,7 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
     private bool isSelected;
     private bool isExpanded = true;
     private TextureMapType? selectedMapType;
+    public Func<TextureMapType, string>? ChannelNameResolver { get; set; }
 
     public ImportedTextureGroupViewModel(string id, string displayName, bool isAutomaticGroup)
     {
@@ -62,15 +63,15 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
 
     public string MapSummary => !IsAutomaticGroup && maps.Count == 1
         ? "Single image"
-        : string.Join(" · ", maps.Keys.OrderBy(type => type).Select(FormatMapName));
+        : string.Join(" · ", maps.Keys.OrderBy(type => type.ToString(), StringComparer.OrdinalIgnoreCase).Select(GetChannelName));
 
     public BitmapSource? Preview => RepresentativeAsset?.Preview;
 
     public IEnumerable<ImportedTextureViewModel> Textures => maps.Values;
 
     public IEnumerable<ImportedTextureMapViewModel> MapItems => maps
-        .OrderBy(pair => pair.Key)
-        .Select(pair => new ImportedTextureMapViewModel(this, pair.Key, pair.Value))
+        .OrderBy(pair => pair.Key.ToString(), StringComparer.OrdinalIgnoreCase)
+        .Select(pair => new ImportedTextureMapViewModel(this, pair.Key, pair.Value, GetChannelName(pair.Key)))
         .ToArray();
 
     public bool ContainsSourcePath(string path) => maps.Values.Any(asset => string.Equals(asset.SourcePath, path, StringComparison.OrdinalIgnoreCase));
@@ -138,10 +139,16 @@ public sealed class ImportedTextureGroupViewModel : INotifyPropertyChanged
         ?? maps.GetValueOrDefault(TextureMapType.Normal)
         ?? maps.Values.FirstOrDefault();
 
-    private static string FormatMapName(TextureMapType type) => type switch
+    public void RefreshChannelNames()
     {
-        TextureMapType.BaseColor => "Base Color",
-        TextureMapType.AmbientOcclusion => "AO",
+        OnPropertyChanged(nameof(MapSummary));
+        OnPropertyChanged(nameof(MapItems));
+    }
+
+    private string GetChannelName(TextureMapType type) => ChannelNameResolver?.Invoke(type) ?? type switch
+    {
+        var map when map == TextureMapType.BaseColor => "Base Color",
+        var map when map == TextureMapType.AmbientOcclusion => "AO",
         _ => type.ToString()
     };
 

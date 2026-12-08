@@ -1,16 +1,5 @@
 namespace AtlasCore;
 
-public enum TextureMapType
-{
-    BaseColor,
-    Normal,
-    Roughness,
-    Metallic,
-    AmbientOcclusion,
-    Alpha,
-    PaintedMask
-}
-
 public enum PackedChannel
 {
     Red,

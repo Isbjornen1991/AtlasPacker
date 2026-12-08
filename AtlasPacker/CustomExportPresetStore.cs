@@ -12,7 +12,9 @@ public static class CustomExportPresetStore
         "AtlasPacker",
         "ExportPresets.json");
 
-    public static IReadOnlyList<CustomExportPreset> Load(string? filePath = null)
+    public static IReadOnlyList<CustomExportPreset> Load(
+        string? filePath = null,
+        IReadOnlyDictionary<string, TextureChannelFormat>? availableChannelFormats = null)
     {
         var presetFilePath = filePath ?? FilePath;
         if (!File.Exists(presetFilePath))
@@ -22,22 +24,31 @@ public static class CustomExportPresetStore
 
         var presets = JsonSerializer.Deserialize<List<CustomExportPreset>>(File.ReadAllText(presetFilePath))
             ?? throw new InvalidDataException("The custom export preset file is invalid.");
-        Validate(presets);
+        Validate(presets, availableChannelFormats: availableChannelFormats);
         return presets;
     }
 
-    public static void Save(IEnumerable<CustomExportPreset> presets, string? filePath = null)
+    public static void Save(
+        IEnumerable<CustomExportPreset> presets,
+        string? filePath = null,
+        IReadOnlySet<string>? availableMapNames = null,
+        IReadOnlyDictionary<string, TextureChannelFormat>? availableChannelFormats = null)
     {
         var snapshot = presets.Select(preset => preset.Clone()).ToList();
-        Validate(snapshot);
+        Validate(snapshot, availableMapNames, availableChannelFormats);
         var presetFilePath = filePath ?? FilePath;
         var directory = Path.GetDirectoryName(presetFilePath)!;
         Directory.CreateDirectory(directory);
         File.WriteAllText(presetFilePath, JsonSerializer.Serialize(snapshot, JsonOptions));
     }
 
-    public static void Validate(IReadOnlyCollection<CustomExportPreset> presets)
+    public static void Validate(
+        IReadOnlyCollection<CustomExportPreset> presets,
+        IReadOnlySet<string>? availableMapNames = null,
+        IReadOnlyDictionary<string, TextureChannelFormat>? availableChannelFormats = null)
     {
+        availableChannelFormats ??= TextureChannelDefinition.CreateDefaults()
+            .ToDictionary(channel => channel.Id, channel => channel.Format, StringComparer.OrdinalIgnoreCase);
         if (presets.Any(preset => preset is null || string.IsNullOrWhiteSpace(preset.Name) || preset.Textures.Count == 0))
         {
             throw new InvalidDataException("Each custom preset needs a name and at least one output texture.");
@@ -70,10 +81,54 @@ public static class CustomExportPresetStore
                 }
 
                 if (maps.Any(map => !string.IsNullOrWhiteSpace(map)
-                    && (!Enum.TryParse<AtlasCore.TextureMapType>(map, out var mapType) || !Enum.IsDefined(mapType)))
+                    && (!AtlasCore.TextureMapType.TryParse(map, out var mapType)
+                        || availableMapNames is not null && !availableMapNames.Contains(mapType.Name)
+                            && mapType != AtlasCore.TextureMapType.PaintedMask))
                     || !Enum.IsDefined(texture.OutputType))
                 {
                     throw new InvalidDataException($"Preset '{preset.Name}' contains an unsupported texture map.");
+                }
+
+                var assignments = texture.OutputType == CustomExportOutputType.RgbAndAlpha
+                    ? new[] { (Map: texture.RgbMap, IsRgb: true, Destination: "RGB"), (Map: texture.AlphaMap, IsRgb: false, Destination: "Alpha") }
+                    : new[]
+                    {
+                        (Map: texture.RedMap, IsRgb: false, Destination: "Red"),
+                        (Map: texture.GreenMap, IsRgb: false, Destination: "Green"),
+                        (Map: texture.BlueMap, IsRgb: false, Destination: "Blue"),
+                        (Map: texture.AlphaMap, IsRgb: false, Destination: "Alpha")
+                    };
+                foreach (var assignment in assignments.Where(assignment => !string.IsNullOrWhiteSpace(assignment.Map)))
+                {
+                    var mapType = new AtlasCore.TextureMapType(assignment.Map.Trim());
+                    if (mapType == AtlasCore.TextureMapType.PaintedMask)
+                    {
+                        if (!assignment.IsRgb)
+                        {
+                            continue;
+                        }
+
+                        throw new InvalidDataException($"Painted Mask in preset '{preset.Name}' must use a grayscale channel output, not RGB.");
+                    }
+
+                    if (!availableChannelFormats.TryGetValue(mapType.Name, out var format))
+                    {
+                        if (availableMapNames?.Contains(mapType.Name) == true)
+                        {
+                            throw new InvalidDataException($"The format for map '{mapType.Name}' in preset '{preset.Name}' is unavailable.");
+                        }
+
+                        continue;
+                    }
+
+                    var compatible = assignment.IsRgb
+                        ? TextureChannelDefinition.IsRgbFormat(format)
+                        : TextureChannelDefinition.IsScalarFormat(format);
+                    if (!compatible)
+                    {
+                        var expectedFormat = assignment.IsRgb ? "an RGB-capable" : "a grayscale";
+                        throw new InvalidDataException($"Map '{mapType.Name}' in preset '{preset.Name}' must use {expectedFormat} channel format for the {assignment.Destination} output.");
+                    }
                 }
             }
         }

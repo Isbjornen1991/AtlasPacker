@@ -8,12 +8,11 @@ namespace AtlasPacker;
 
 public partial class TextureMapAssignmentDialog : Window
 {
-    private static readonly string[] ChannelNames = ["Base Color", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Alpha"];
-
-    public TextureMapAssignmentDialog(IEnumerable<ImportedTextureViewModel> textures)
+    public TextureMapAssignmentDialog(IEnumerable<ImportedTextureViewModel> textures, IEnumerable<TextureChannelDefinition> channels)
     {
         InitializeComponent();
-        Assignments = new ObservableCollection<TextureMapAssignmentItem>(textures.Select(texture => new TextureMapAssignmentItem(texture, ChannelNames)));
+        var channelSnapshot = channels.Select(channel => channel.Clone()).ToArray();
+        Assignments = new ObservableCollection<TextureMapAssignmentItem>(textures.Select(texture => new TextureMapAssignmentItem(texture, channelSnapshot)));
         DataContext = this;
     }
 
@@ -46,23 +45,17 @@ public partial class TextureMapAssignmentDialog : Window
 
 public sealed class TextureMapAssignmentItem
 {
-    private readonly IReadOnlyDictionary<string, TextureMapType> channelMap = new Dictionary<string, TextureMapType>(StringComparer.Ordinal)
-    {
-        ["Base Color"] = TextureMapType.BaseColor,
-        ["Normal"] = TextureMapType.Normal,
-        ["Roughness"] = TextureMapType.Roughness,
-        ["Metallic"] = TextureMapType.Metallic,
-        ["Ambient Occlusion"] = TextureMapType.AmbientOcclusion,
-        ["Alpha"] = TextureMapType.Alpha
-    };
+    private readonly IReadOnlyDictionary<string, TextureMapType> channelMap;
 
-    public TextureMapAssignmentItem(ImportedTextureViewModel texture, IReadOnlyList<string> channelNames)
+    public TextureMapAssignmentItem(ImportedTextureViewModel texture, IReadOnlyList<TextureChannelDefinition> channels)
     {
         Texture = texture;
-        ChannelNames = channelNames;
-        SelectedChannelName = TextureMapNameParser.TryParse(Path.GetFileName(texture.SourcePath), out _, out var detectedType)
-            ? GetChannelName(detectedType)
-            : "Base Color";
+        ChannelNames = channels.Select(channel => channel.Name).ToArray();
+        channelMap = channels.ToDictionary(channel => channel.Name, channel => channel.MapType, StringComparer.Ordinal);
+        var filenameChannels = channels.Select(channel => new KeyValuePair<string, TextureMapType>(channel.Name, channel.MapType));
+        SelectedChannelName = TextureMapNameParser.TryParse(Path.GetFileName(texture.SourcePath), filenameChannels, out _, out var detectedType)
+            ? channels.First(channel => channel.MapType == detectedType).Name
+            : channels.FirstOrDefault(channel => channel.MapType == TextureMapType.BaseColor)?.Name ?? channels[0].Name;
     }
 
     public ImportedTextureViewModel Texture { get; }
@@ -76,11 +69,4 @@ public sealed class TextureMapAssignmentItem
     public string SelectedChannelName { get; set; }
 
     public TextureMapType SelectedMapType => channelMap[SelectedChannelName];
-
-    private static string GetChannelName(TextureMapType mapType) => mapType switch
-    {
-        TextureMapType.BaseColor => "Base Color",
-        TextureMapType.AmbientOcclusion => "Ambient Occlusion",
-        _ => mapType.ToString()
-    };
 }

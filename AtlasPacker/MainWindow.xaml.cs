@@ -95,7 +95,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new ExportPresetEditorWindow(viewModel.GetCustomExportPresets()) { Owner = this };
+        var dialog = new ExportPresetEditorWindow(viewModel.GetCustomExportPresets(), viewModel.TextureChannels) { Owner = this };
         if (dialog.ShowDialog() != true)
         {
             return;
@@ -108,6 +108,29 @@ public partial class MainWindow : Window
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             MessageBox.Show(this, $"Could not save custom export presets: {exception.Message}", "Export preset save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void TextureSetSettingsMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = new TextureSetSettingsWindow(viewModel.TextureChannels) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.ApplyTextureChannels(dialog.Channels);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
+        {
+            MessageBox.Show(this, exception.Message, "Texture channel settings failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -333,8 +356,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        var filenameChannels = viewModel.TextureChannels.Select(channel => new KeyValuePair<string, TextureMapType>(channel.Name, channel.MapType));
         var detectedChannels = textures
-            .Select(texture => AtlasCore.TextureMapNameParser.TryParse(Path.GetFileName(texture.SourcePath), out _, out var mapType)
+            .Select(texture => AtlasCore.TextureMapNameParser.TryParse(Path.GetFileName(texture.SourcePath), filenameChannels, out _, out var mapType)
                 ? (Texture: texture, MapType: (TextureMapType?)mapType)
                 : (Texture: texture, MapType: (TextureMapType?)null))
             .ToArray();
@@ -342,7 +366,7 @@ public partial class MainWindow : Window
             || detectedChannels.Where(item => item.MapType.HasValue).GroupBy(item => item.MapType).Any(group => group.Count() > 1);
         if (needsChannelAssignment)
         {
-            var dialog = new TextureMapAssignmentDialog(textures) { Owner = this };
+            var dialog = new TextureMapAssignmentDialog(textures, viewModel.TextureChannels) { Owner = this };
             if (dialog.ShowDialog() != true
                 || !viewModel.GroupSelectedAssets(viewModel.SelectedAssetIds, dialog.GetAssignments()))
             {

@@ -9,17 +9,9 @@ namespace AtlasPacker;
 
 public partial class ExportPresetEditorWindow : Window, INotifyPropertyChanged
 {
-    private static readonly IReadOnlyList<MapOption> mapOptions =
-    [
-        new("Unused", string.Empty),
-        new("Base Color", nameof(TextureMapType.BaseColor)),
-        new("Normal", nameof(TextureMapType.Normal)),
-        new("Roughness", nameof(TextureMapType.Roughness)),
-        new("Metallic", nameof(TextureMapType.Metallic)),
-        new("Ambient Occlusion", nameof(TextureMapType.AmbientOcclusion)),
-        new("Alpha", nameof(TextureMapType.Alpha)),
-        new("Painted Mask", nameof(TextureMapType.PaintedMask))
-    ];
+    private readonly IReadOnlyList<MapOption> scalarMapOptions;
+    private readonly IReadOnlyList<MapOption> rgbMapOptions;
+    private readonly IReadOnlyDictionary<string, TextureChannelFormat> channelFormats;
 
     private static readonly IReadOnlyList<OutputTypeOption> outputTypeOptions =
     [
@@ -30,9 +22,21 @@ public partial class ExportPresetEditorWindow : Window, INotifyPropertyChanged
     private CustomExportPreset? selectedPreset;
     private CustomExportTexture? selectedTexture;
 
-    public ExportPresetEditorWindow(IEnumerable<CustomExportPreset> presets)
+    public ExportPresetEditorWindow(IEnumerable<CustomExportPreset> presets, IEnumerable<TextureChannelDefinition> channels)
     {
         InitializeComponent();
+        var channelList = channels.ToArray();
+        channelFormats = channelList.ToDictionary(channel => channel.Id, channel => channel.Format, StringComparer.OrdinalIgnoreCase);
+        var unusedOption = new MapOption("Unused", string.Empty);
+        scalarMapOptions = new[] { unusedOption }
+            .Concat(channelList.Where(channel => TextureChannelDefinition.IsScalarFormat(channel.Format))
+                .Select(channel => new MapOption(channel.Name, channel.Id)))
+            .Append(new MapOption("Painted Mask", nameof(TextureMapType.PaintedMask)))
+            .ToArray();
+        rgbMapOptions = new[] { unusedOption }
+            .Concat(channelList.Where(channel => TextureChannelDefinition.IsRgbFormat(channel.Format))
+                .Select(channel => new MapOption(channel.Name, channel.Id)))
+            .ToArray();
         var workArea = SystemParameters.WorkArea;
         Width = workArea.Width * 0.9;
         Height = workArea.Height * 0.9;
@@ -43,7 +47,9 @@ public partial class ExportPresetEditorWindow : Window, INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public static IReadOnlyList<MapOption> MapOptions => mapOptions;
+    public IReadOnlyList<MapOption> ScalarMapOptions => scalarMapOptions;
+
+    public IReadOnlyList<MapOption> RgbMapOptions => rgbMapOptions;
 
     public static IReadOnlyList<OutputTypeOption> OutputTypeOptions => outputTypeOptions;
 
@@ -125,7 +131,9 @@ public partial class ExportPresetEditorWindow : Window, INotifyPropertyChanged
     {
         try
         {
-            CustomExportPresetStore.Validate(Presets);
+            var availableMapNames = channelFormats.Keys.Append(nameof(TextureMapType.PaintedMask))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            CustomExportPresetStore.Validate(Presets, availableMapNames, channelFormats);
             DialogResult = true;
         }
         catch (InvalidDataException exception)

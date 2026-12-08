@@ -23,10 +23,21 @@ public static class TextureMapNameParser
         ["ambientocclusion"] = TextureMapType.AmbientOcclusion,
         ["occlusion"] = TextureMapType.AmbientOcclusion,
         ["alpha"] = TextureMapType.Alpha,
-        ["opacity"] = TextureMapType.Alpha
+        ["emissive"] = TextureMapType.Emissive,
+        ["emission"] = TextureMapType.Emissive,
+        ["emit"] = TextureMapType.Emissive,
+        ["height"] = TextureMapType.Height,
+        ["displacement"] = TextureMapType.Height,
+        ["disp"] = TextureMapType.Height,
+        ["opacity"] = TextureMapType.Alpha,
+        ["opac"] = TextureMapType.Opacity,
+        ["transparency"] = TextureMapType.Opacity
     };
 
-    public static bool TryParse(string fileName, out string assetName, out TextureMapType mapType)
+    public static bool TryParse(string fileName, out string assetName, out TextureMapType mapType) =>
+        TryParse(fileName, [], out assetName, out mapType);
+
+    public static bool TryParse(string fileName, IEnumerable<KeyValuePair<string, TextureMapType>> customChannels, out string assetName, out TextureMapType mapType)
     {
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -47,8 +58,14 @@ public static class TextureMapNameParser
         var suffix = stem[(separatorIndex + 1)..];
         if (!suffixes.TryGetValue(suffix, out mapType))
         {
-            assetName = stem;
-            return false;
+            var customChannel = customChannels.FirstOrDefault(channel => string.Equals(channel.Key, suffix, StringComparison.OrdinalIgnoreCase));
+            if (customChannel.Equals(default(KeyValuePair<string, TextureMapType>)))
+            {
+                assetName = stem;
+                return false;
+            }
+
+            mapType = customChannel.Value;
         }
 
         assetName = stem[..separatorIndex];

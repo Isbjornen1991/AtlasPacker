@@ -18,6 +18,14 @@ public sealed partial class MainWindowViewModel
         var projectDirectory = Path.GetDirectoryName(fullPath)!;
         var project = new AtlasProjectFile
         {
+            Version = 2,
+            TextureChannels = TextureChannels.Select(channel => new AtlasProjectChannel
+            {
+                Id = channel.Id,
+                Name = channel.Name,
+                Format = channel.Format,
+                Fallback = channel.Fallback
+            }).ToList(),
             AtlasWidth = AtlasWidth,
             AtlasHeight = AtlasHeight,
             IsResolutionLocked = IsResolutionLocked,
@@ -40,7 +48,7 @@ public sealed partial class MainWindowViewModel
                 Textures = group.Maps.Select(pair => new AtlasProjectTexture
                 {
                     SourcePath = Path.GetRelativePath(projectDirectory, pair.Value.SourcePath),
-                    MapType = (int)pair.Key
+                    MapName = pair.Key.Name
                 }).ToList()
             }).ToList(),
             Slots = atlasGrid.Slots.Select(slot => new AtlasProjectSlot
@@ -86,6 +94,10 @@ public sealed partial class MainWindowViewModel
         ValidateProject(project);
 
         var projectDirectory = Path.GetDirectoryName(fullPath)!;
+        var stagedChannels = project.Version == 1
+            ? TextureChannelDefinition.CreateDefaults().Select(channel => channel.Clone()).ToArray()
+            : project.TextureChannels.Select(channel => new TextureChannelDefinition(channel.Id, channel.Name.Trim(), channel.Format, channel.Fallback)).ToArray();
+        var validChannelIds = stagedChannels.Select(channel => channel.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stagedGroups = new List<ImportedTextureGroupViewModel>(project.AssetGroups.Count);
         var stagedGroupIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var groupData in project.AssetGroups)
@@ -100,9 +112,11 @@ public sealed partial class MainWindowViewModel
             var usedMapTypes = new HashSet<TextureMapType>();
             foreach (var textureData in groupData.Textures)
             {
-                if (string.IsNullOrWhiteSpace(textureData.SourcePath)
-                    || !Enum.IsDefined(typeof(TextureMapType), textureData.MapType)
-                    || !usedMapTypes.Add((TextureMapType)textureData.MapType))
+                TextureMapType mapType;
+                var validMapType = project.Version == 1
+                    ? TextureMapType.TryFromLegacyValue(textureData.MapType, out mapType)
+                    : TextureMapType.TryParse(textureData.MapName, out mapType) && validChannelIds.Contains(mapType.Name);
+                if (string.IsNullOrWhiteSpace(textureData.SourcePath) || !validMapType || !usedMapTypes.Add(mapType))
                 {
                     throw new InvalidDataException($"Texture group '{groupData.DisplayName}' contains invalid map data.");
                 }
@@ -115,7 +129,7 @@ public sealed partial class MainWindowViewModel
                     throw new FileNotFoundException($"A source texture referenced by '{groupData.DisplayName}' could not be found.", sourcePath);
                 }
 
-                group.TryAdd((TextureMapType)textureData.MapType, ImportedTextureViewModel.Load(sourcePath));
+                group.TryAdd(mapType, ImportedTextureViewModel.Load(sourcePath));
             }
 
             stagedGroups.Add(group);
@@ -185,7 +199,10 @@ public sealed partial class MainWindowViewModel
         if (project.CustomExportPreset is not null)
         {
             projectCustomPreset = project.CustomExportPreset.ToPreset();
-            CustomExportPresetStore.Validate([projectCustomPreset]);
+            var channelFormats = stagedChannels.ToDictionary(channel => channel.Id, channel => channel.Format, StringComparer.OrdinalIgnoreCase);
+            var availableMapNames = channelFormats.Keys.Append(nameof(TextureMapType.PaintedMask))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            CustomExportPresetStore.Validate([projectCustomPreset], availableMapNames, channelFormats);
             var conflictingPreset = ExportPresets.FirstOrDefault(option => string.Equals(option.Name, projectCustomPreset.Name, StringComparison.OrdinalIgnoreCase));
             if (conflictingPreset is not null && conflictingPreset.Template is not null)
             {
@@ -193,6 +210,7 @@ public sealed partial class MainWindowViewModel
             }
         }
 
+        SetTextureChannels(stagedChannels);
         ImportedAssets.Clear();
         foreach (var group in stagedGroups)
         {
@@ -250,7 +268,7 @@ public sealed partial class MainWindowViewModel
 
     private static void ValidateProject(AtlasProjectFile project)
     {
-        if (project.Version != 1)
+        if (project.Version is not (1 or 2))
         {
             throw new InvalidDataException($"Project version {project.Version} is not supported.");
         }
@@ -266,6 +284,11 @@ public sealed partial class MainWindowViewModel
             || !ChannelModeOptions.Values.Contains(project.ChannelMode, StringComparer.Ordinal)
             || project.AssetGroups is null || project.AssetGroups.Any(group => group is null || group.Textures is null)
             || project.Slots is null || project.Slots.Any(slot => slot is null)
+            || project.Version == 2 && (project.TextureChannels is null || project.TextureChannels.Count == 0
+                || project.TextureChannels.Any(channel => channel is null || string.IsNullOrWhiteSpace(channel.Id)
+                    || string.IsNullOrWhiteSpace(channel.Name) || !Enum.IsDefined(channel.Format) || !Enum.IsDefined(channel.Fallback))
+                || project.TextureChannels.Select(channel => channel.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.TextureChannels.Count
+                || project.TextureChannels.Select(channel => channel.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.TextureChannels.Count)
             || project.Slots.Count != project.HorizontalSlots * project.VerticalSlots
             || (!ExportPresetsForValidation.Contains(project.ExportPresetName)
                 && (project.CustomExportPreset is null || !string.Equals(project.CustomExportPreset.Name, project.ExportPresetName, StringComparison.Ordinal)))

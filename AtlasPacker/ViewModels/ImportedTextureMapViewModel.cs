@@ -5,11 +5,12 @@ namespace AtlasPacker.ViewModels;
 
 public sealed class ImportedTextureMapViewModel
 {
-    public ImportedTextureMapViewModel(ImportedTextureGroupViewModel group, TextureMapType mapType, ImportedTextureViewModel texture)
+    public ImportedTextureMapViewModel(ImportedTextureGroupViewModel group, TextureMapType mapType, ImportedTextureViewModel texture, string? channelName = null)
     {
         Group = group;
         MapType = mapType;
         Texture = texture;
+        ChannelName = channelName ?? mapType.ToString();
     }
 
     public ImportedTextureGroupViewModel Group { get; }
@@ -20,12 +21,7 @@ public sealed class ImportedTextureMapViewModel
 
     public bool IsSelected => Group.SelectedMapType == MapType;
 
-    public string ChannelName => MapType switch
-    {
-        TextureMapType.BaseColor => "Base Color",
-        TextureMapType.AmbientOcclusion => "Ambient Occlusion",
-        _ => MapType.ToString()
-    };
+    public string ChannelName { get; }
 
     public string DisplayName => Texture.DisplayName;
 
