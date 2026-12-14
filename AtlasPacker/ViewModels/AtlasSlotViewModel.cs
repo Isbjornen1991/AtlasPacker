@@ -14,6 +14,7 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     private bool isSelected;
     private string? assetLabel;
     private BitmapSource? preview;
+    private BitmapSource? backgroundPreview;
     private bool isDisplayMapMissing;
     private string? displayMapMissingLabel;
     private int atlasWidth;
@@ -48,6 +49,16 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
     public string AssetLabel => slot.IsOccupied ? assetLabel ?? Path.GetFileName(slot.AssetId) : "Empty";
 
     public BitmapSource? Preview => preview;
+
+    public BitmapSource? BackgroundPreview => backgroundPreview;
+
+    public SlotBackgroundMode BackgroundMode
+    {
+        get => slot.BackgroundMode;
+        set => slot.BackgroundMode = value;
+    }
+
+    public string? CustomBackgroundPath => slot.CustomBackgroundPath;
 
     public bool IsDisplayMapMissing => isDisplayMapMissing;
 
@@ -225,9 +236,10 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         UpdateCellMetrics();
     }
 
-    public void Refresh(ImportedTextureGroupViewModel? asset = null, TextureMapType? displayMapType = null)
+    public void Refresh(ImportedTextureGroupViewModel? asset = null, TextureMapType? displayMapType = null, BitmapSource? slotBackground = null)
     {
         assetLabel = asset?.DisplayName;
+        backgroundPreview = displayMapType == TextureMapType.BaseColor ? slotBackground : null;
         var displayedTexture = displayMapType is TextureMapType mapType
             ? asset?.Maps.GetValueOrDefault(mapType)
             : asset?.Textures.FirstOrDefault();
@@ -239,6 +251,9 @@ public sealed class AtlasSlotViewModel : INotifyPropertyChanged
         UpdateImageMetrics();
         OnPropertyChanged(nameof(AssetLabel));
         OnPropertyChanged(nameof(Preview));
+        OnPropertyChanged(nameof(BackgroundPreview));
+        OnPropertyChanged(nameof(BackgroundMode));
+        OnPropertyChanged(nameof(CustomBackgroundPath));
         OnPropertyChanged(nameof(IsDisplayMapMissing));
         OnPropertyChanged(nameof(DisplayMapMissingLabel));
         OnPropertyChanged(nameof(LockLabel));

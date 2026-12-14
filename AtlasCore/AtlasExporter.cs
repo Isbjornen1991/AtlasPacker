@@ -8,7 +8,8 @@ public sealed class AtlasExporter
         IReadOnlyDictionary<int, AlphaMaskBuffer>? slotMasks = null,
         Rgba32? missingImageFallback = null,
         double globalScale = 1.0,
-        int atlasOuterPadding = 0)
+        int atlasOuterPadding = 0,
+        IReadOnlyDictionary<int, TexturePixelBuffer>? slotBackgrounds = null)
     {
         ArgumentNullException.ThrowIfNull(grid);
         ArgumentNullException.ThrowIfNull(slotImages);
@@ -23,6 +24,21 @@ public sealed class AtlasExporter
         }
 
         var atlasPixels = new byte[checked(grid.AtlasWidth * grid.AtlasHeight * 4)];
+        if (slotBackgrounds is not null)
+        {
+            foreach (var (slotIndex, background) in slotBackgrounds)
+            {
+                if (slotIndex < 0 || slotIndex >= grid.SlotCount)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(slotBackgrounds), $"Slot index {slotIndex} is outside the grid.");
+                }
+
+                ArgumentNullException.ThrowIfNull(background);
+                var (left, top, right, bottom) = GetSlotBounds(grid, slotIndex, atlasOuterPadding);
+                DrawBackground(background, atlasPixels, grid.AtlasWidth, left, top, right, bottom);
+            }
+        }
+
         foreach (var (slotIndex, source) in slotImages)
         {
             if (slotIndex < 0 || slotIndex >= grid.SlotCount)
@@ -43,6 +59,7 @@ public sealed class AtlasExporter
             }
 
             var (left, top, right, bottom) = GetSlotBounds(grid, slotIndex, atlasOuterPadding);
+            var hasBackground = slotBackgrounds?.ContainsKey(slotIndex) == true;
             var slotWidth = right - left;
             var slotHeight = bottom - top;
             var slot = grid.Slots[slotIndex];
@@ -63,14 +80,14 @@ public sealed class AtlasExporter
             var imageTop = contentTop + ((contentHeight - drawHeight) / 2) + (int)Math.Round(slot.OffsetY * slotHeight, MidpointRounding.AwayFromZero);
 
             DrawImage(source, mask, atlasPixels, grid.AtlasWidth, drawWidth, drawHeight, imageLeft, imageTop,
-                Math.Max(contentLeft, imageLeft), Math.Max(contentTop, imageTop), Math.Min(contentRight, imageLeft + drawWidth), Math.Min(contentBottom, imageTop + drawHeight));
+                Math.Max(contentLeft, imageLeft), Math.Max(contentTop, imageTop), Math.Min(contentRight, imageLeft + drawWidth), Math.Min(contentBottom, imageTop + drawHeight), hasBackground);
         }
 
         if (missingImageFallback is Rgba32 fallback)
         {
             for (var slotIndex = 0; slotIndex < grid.SlotCount; slotIndex++)
             {
-                if (!grid.Slots[slotIndex].IsOccupied || slotImages.ContainsKey(slotIndex))
+                if (!grid.Slots[slotIndex].IsOccupied || slotImages.ContainsKey(slotIndex) || slotBackgrounds?.ContainsKey(slotIndex) == true)
                 {
                     continue;
                 }
@@ -292,6 +309,18 @@ public sealed class AtlasExporter
         return (left, top, right, bottom);
     }
 
+    private static void DrawBackground(TexturePixelBuffer source, byte[] destination, int destinationWidth, int left, int top, int right, int bottom)
+    {
+        var width = right - left;
+        var height = bottom - top;
+        var scale = Math.Max((double)width / source.Width, (double)height / source.Height);
+        var drawWidth = Math.Max(width, (int)Math.Ceiling(source.Width * scale));
+        var drawHeight = Math.Max(height, (int)Math.Ceiling(source.Height * scale));
+        var offsetX = left - ((drawWidth - width) / 2);
+        var offsetY = top - ((drawHeight - height) / 2);
+        BlendImage(source, destination, destinationWidth, drawWidth, drawHeight, offsetX, offsetY, left, top, right, bottom, null);
+    }
+
     private static void DrawImage(
         TexturePixelBuffer source,
         AlphaMaskBuffer? mask,
@@ -304,7 +333,27 @@ public sealed class AtlasExporter
         int clipLeft,
         int clipTop,
         int clipRight,
-        int clipBottom)
+        int clipBottom,
+        bool alphaBlend)
+    {
+        BlendImage(source, destination, destinationWidth, drawWidth, drawHeight, imageLeft, imageTop,
+            clipLeft, clipTop, clipRight, clipBottom, mask, alphaBlend);
+    }
+
+    private static void BlendImage(
+        TexturePixelBuffer source,
+        byte[] destination,
+        int destinationWidth,
+        int drawWidth,
+        int drawHeight,
+        int imageLeft,
+        int imageTop,
+        int clipLeft,
+        int clipTop,
+        int clipRight,
+        int clipBottom,
+        AlphaMaskBuffer? mask,
+        bool alphaBlend = true)
     {
         var sourcePixels = source.Pixels;
         for (var y = clipTop; y < clipBottom; y++)
@@ -317,10 +366,6 @@ public sealed class AtlasExporter
                 var sourceX = Math.Min(source.Width - 1, (int)((long)localX * source.Width / drawWidth));
                 var sourceOffset = ((sourceY * source.Width) + sourceX) * 4;
                 var destinationOffset = ((y * destinationWidth) + x) * 4;
-                destination[destinationOffset] = sourcePixels[sourceOffset];
-                destination[destinationOffset + 1] = sourcePixels[sourceOffset + 1];
-                destination[destinationOffset + 2] = sourcePixels[sourceOffset + 2];
-
                 var sourceAlpha = sourcePixels[sourceOffset + 3];
                 if (mask is not null)
                 {
@@ -328,7 +373,30 @@ public sealed class AtlasExporter
                     sourceAlpha = (byte)((sourceAlpha * maskValue + 127) / 255);
                 }
 
-                destination[destinationOffset + 3] = sourceAlpha;
+                if (!alphaBlend)
+                {
+                    destination[destinationOffset] = sourcePixels[sourceOffset];
+                    destination[destinationOffset + 1] = sourcePixels[sourceOffset + 1];
+                    destination[destinationOffset + 2] = sourcePixels[sourceOffset + 2];
+                    destination[destinationOffset + 3] = sourceAlpha;
+                    continue;
+                }
+
+                var destinationAlpha = destination[destinationOffset + 3];
+                var outputAlpha = sourceAlpha + ((destinationAlpha * (255 - sourceAlpha) + 127) / 255);
+                if (outputAlpha == 0)
+                {
+                    continue;
+                }
+
+                for (var channel = 0; channel < 3; channel++)
+                {
+                    var sourcePremultiplied = sourcePixels[sourceOffset + channel] * sourceAlpha;
+                    var destinationPremultiplied = destination[destinationOffset + channel] * destinationAlpha * (255 - sourceAlpha) / 255;
+                    destination[destinationOffset + channel] = (byte)((sourcePremultiplied + destinationPremultiplied + (outputAlpha / 2)) / outputAlpha);
+                }
+
+                destination[destinationOffset + 3] = (byte)outputAlpha;
             }
         }
     }

@@ -51,6 +51,34 @@ public sealed class ApplicationWorkflowTests
     }
 
     [TestMethod]
+    public void SaveAndLoadProject_RestoresGlobalAndPerSlotBackgroundSettings()
+    {
+        using var directory = new TemporaryDirectory();
+        var backgroundPath = directory.FilePath("ui-background.bmp");
+        var projectPath = directory.FilePath("backgrounds.atlaspack");
+        WriteBmp(backgroundPath, 20, 40, 60);
+
+        var viewModel = new MainWindowViewModel(directory.FilePath("presets.json"));
+        viewModel.StartNewProject(256, 256, 3, 1, "Custom", "Single channel");
+        viewModel.SetGlobalBackground(backgroundPath);
+        viewModel.SetSlotBackgroundMode(1, SlotBackgroundMode.None);
+        viewModel.SetSlotCustomBackground(2, backgroundPath);
+        viewModel.SaveProject(projectPath);
+
+        var loadedViewModel = new MainWindowViewModel(directory.FilePath("presets.json"));
+        loadedViewModel.LoadProject(projectPath);
+
+        Assert.AreEqual(Path.GetFullPath(backgroundPath), loadedViewModel.GlobalBackgroundPath);
+        Assert.AreEqual(SlotBackgroundMode.Global, loadedViewModel.Slots[0].BackgroundMode);
+        Assert.AreEqual(SlotBackgroundMode.None, loadedViewModel.Slots[1].BackgroundMode);
+        Assert.AreEqual(SlotBackgroundMode.Custom, loadedViewModel.Slots[2].BackgroundMode);
+        Assert.AreEqual(Path.GetFullPath(backgroundPath), loadedViewModel.Slots[2].CustomBackgroundPath);
+        Assert.IsNotNull(loadedViewModel.Slots[0].BackgroundPreview);
+        Assert.IsNotNull(loadedViewModel.Slots[2].BackgroundPreview);
+        Assert.IsNull(loadedViewModel.Slots[1].BackgroundPreview);
+    }
+
+    [TestMethod]
     public void LoadProject_WhenMalformed_DoesNotReplaceCurrentProject()
     {
         using var directory = new TemporaryDirectory();

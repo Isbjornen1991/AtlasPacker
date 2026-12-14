@@ -34,6 +34,9 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     private ExportPresetOption selectedExportPreset = new("Separate map atlases", null);
     private readonly ObservableCollection<TextureChannelDefinition> textureChannels = [];
     private readonly ObservableCollection<string> displayChannels = [];
+    private string? globalBackgroundPath;
+    private ImportedTextureViewModel? globalBackgroundTexture;
+    private readonly Dictionary<string, ImportedTextureViewModel> backgroundTextureCache = new(StringComparer.OrdinalIgnoreCase);
     private string statusMessage = "Import images to get started. Select an image and a slot to place it.";
     private readonly string customExportPresetFilePath;
 
@@ -115,6 +118,30 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     public ObservableCollection<string> DisplayChannels => displayChannels;
 
     public ObservableCollection<TextureChannelDefinition> TextureChannels => textureChannels;
+
+    public string? GlobalBackgroundPath => globalBackgroundPath;
+
+    public string GlobalBackgroundDescription => globalBackgroundTexture is null
+        ? "No global background selected"
+        : Path.GetFileName(globalBackgroundPath);
+
+    public System.Windows.Media.Imaging.BitmapSource? GlobalBackgroundPreview => globalBackgroundTexture?.Preview;
+
+    public string SelectedSlotBackgroundMode
+    {
+        get => (SelectedSlot?.BackgroundMode ?? SlotBackgroundMode.Global).ToString();
+        set
+        {
+            if (SelectedSlot is not null && Enum.TryParse<SlotBackgroundMode>(value, out var mode))
+            {
+                SetSlotBackgroundMode(SelectedSlot.Index, mode);
+            }
+        }
+    }
+
+    public string SelectedSlotBackgroundDescription => SelectedSlot?.CustomBackgroundPath is string path
+        ? Path.GetFileName(path)
+        : "No slot-specific image selected";
 
     public string SelectedDisplayChannel
     {
@@ -537,6 +564,12 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         {
             SetTextureChannels(TextureChannelDefinition.CreateDefaults());
         }
+        globalBackgroundPath = null;
+        globalBackgroundTexture = null;
+        backgroundTextureCache.Clear();
+        OnPropertyChanged(nameof(GlobalBackgroundPath));
+        OnPropertyChanged(nameof(GlobalBackgroundDescription));
+        OnPropertyChanged(nameof(GlobalBackgroundPreview));
         IsResolutionLocked = lockResolution;
         HorizontalSlots = columns;
         VerticalSlots = rows;
@@ -1198,9 +1231,121 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     private void RefreshSlot(int slotIndex)
     {
-        var assetId = atlasGrid.Slots[slotIndex].AssetId;
-        var asset = ImportedAssets.FirstOrDefault(importedAsset => string.Equals(importedAsset.Id, assetId, StringComparison.Ordinal));
-        Slots[slotIndex].Refresh(asset, GetSelectedDisplayMapType());
+        var slot = atlasGrid.Slots[slotIndex];
+        var asset = ImportedAssets.FirstOrDefault(importedAsset => string.Equals(importedAsset.Id, slot.AssetId, StringComparison.Ordinal));
+        var background = GetSelectedDisplayMapType() == TextureMapType.BaseColor ? GetEffectiveBackground(slot)?.Preview : null;
+        Slots[slotIndex].Refresh(asset, GetSelectedDisplayMapType(), background);
+    }
+
+    private ImportedTextureViewModel? GetEffectiveBackground(AtlasSlot slot) => slot.BackgroundMode switch
+    {
+        SlotBackgroundMode.Global => globalBackgroundTexture,
+        SlotBackgroundMode.None => null,
+        SlotBackgroundMode.Custom when slot.CustomBackgroundPath is string path => LoadBackgroundTexture(path),
+        SlotBackgroundMode.Custom => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), "The slot background mode is invalid.")
+    };
+
+    private ImportedTextureViewModel LoadBackgroundTexture(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (!backgroundTextureCache.TryGetValue(fullPath, out var texture))
+        {
+            texture = ImportedTextureViewModel.Load(fullPath);
+            backgroundTextureCache.Add(fullPath, texture);
+        }
+
+        return texture;
+    }
+
+    public void SetGlobalBackground(string path)
+    {
+        var texture = ImportedTextureViewModel.Load(path);
+        globalBackgroundPath = texture.SourcePath;
+        globalBackgroundTexture = texture;
+        backgroundTextureCache[texture.SourcePath] = texture;
+        RefreshSlotPreviews();
+        OnPropertyChanged(nameof(GlobalBackgroundPath));
+        OnPropertyChanged(nameof(GlobalBackgroundDescription));
+        OnPropertyChanged(nameof(GlobalBackgroundPreview));
+        StatusMessage = $"Set global slot background to {texture.DisplayName}.";
+    }
+
+    public void ClearGlobalBackground()
+    {
+        globalBackgroundPath = null;
+        globalBackgroundTexture = null;
+        RefreshSlotPreviews();
+        OnPropertyChanged(nameof(GlobalBackgroundPath));
+        OnPropertyChanged(nameof(GlobalBackgroundDescription));
+        OnPropertyChanged(nameof(GlobalBackgroundPreview));
+        StatusMessage = "Cleared the global slot background.";
+    }
+
+    public void SetSlotBackgroundMode(int slotIndex, SlotBackgroundMode mode)
+    {
+        if (!Enum.IsDefined(mode) || slotIndex < 0 || slotIndex >= atlasGrid.SlotCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slotIndex), "The selected slot or background mode is invalid.");
+        }
+
+        var slot = atlasGrid.Slots[slotIndex];
+        if (mode == SlotBackgroundMode.Custom && slot.CustomBackgroundPath is null)
+        {
+            StatusMessage = "Choose a slot-specific background image before switching to Custom.";
+            OnPropertyChanged(nameof(SelectedSlotBackgroundMode));
+            return;
+        }
+
+        slot.BackgroundMode = mode;
+        RefreshSlot(slotIndex);
+        OnPropertyChanged(nameof(SelectedSlotBackgroundMode));
+        OnPropertyChanged(nameof(SelectedSlotBackgroundDescription));
+        StatusMessage = mode switch
+        {
+            SlotBackgroundMode.Global => $"Slot {slotIndex + 1} now uses the global background.",
+            SlotBackgroundMode.None => $"Slot {slotIndex + 1} will not use a background.",
+            SlotBackgroundMode.Custom => $"Slot {slotIndex + 1} now uses its custom background.",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+    }
+
+    public void SetSlotCustomBackground(int slotIndex, string path)
+    {
+        if (slotIndex < 0 || slotIndex >= atlasGrid.SlotCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slotIndex));
+        }
+
+        var texture = ImportedTextureViewModel.Load(path);
+        var slot = atlasGrid.Slots[slotIndex];
+        slot.CustomBackgroundPath = texture.SourcePath;
+        slot.BackgroundMode = SlotBackgroundMode.Custom;
+        backgroundTextureCache[texture.SourcePath] = texture;
+        RefreshSlot(slotIndex);
+        OnPropertyChanged(nameof(SelectedSlotBackgroundMode));
+        OnPropertyChanged(nameof(SelectedSlotBackgroundDescription));
+        StatusMessage = $"Set slot {slotIndex + 1} background to {texture.DisplayName}.";
+    }
+
+    public void ClearSlotCustomBackground(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= atlasGrid.SlotCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slotIndex));
+        }
+
+        var slot = atlasGrid.Slots[slotIndex];
+        slot.CustomBackgroundPath = null;
+        if (slot.BackgroundMode == SlotBackgroundMode.Custom)
+        {
+            slot.BackgroundMode = SlotBackgroundMode.Global;
+        }
+
+        RefreshSlot(slotIndex);
+        OnPropertyChanged(nameof(SelectedSlotBackgroundMode));
+        OnPropertyChanged(nameof(SelectedSlotBackgroundDescription));
+        StatusMessage = $"Cleared the custom background for slot {slotIndex + 1}.";
     }
 
     private void RefreshSlotsForAsset(string assetId)
@@ -1418,6 +1563,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             newGrid.Slots[index].OffsetY = oldSlots[index].OffsetY;
             newGrid.Slots[index].Scale = oldSlots[index].Scale;
             newGrid.Slots[index].Padding = oldSlots[index].Padding;
+            newGrid.Slots[index].BackgroundMode = oldSlots[index].BackgroundMode;
+            newGrid.Slots[index].CustomBackgroundPath = oldSlots[index].CustomBackgroundPath;
             newGrid.Slots[index].MaskLayers.AddRange(oldSlots[index].MaskLayers.Select(layer => layer.Clone()));
             if (oldSlots[index].IsLocked)
             {
@@ -1523,6 +1670,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(SelectedSlot));
         OnPropertyChanged(nameof(SelectedSlotDescription));
+        OnPropertyChanged(nameof(SelectedSlotBackgroundMode));
+        OnPropertyChanged(nameof(SelectedSlotBackgroundDescription));
         OnPropertyChanged(nameof(IsProjectSettingsSelected));
         OnPropertyChanged(nameof(IsImportedAssetsSelected));
         OnPropertyChanged(nameof(IsSlotSelected));

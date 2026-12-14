@@ -101,6 +101,18 @@ public sealed partial class MainWindowViewModel
         {
             var slotImages = new Dictionary<int, TexturePixelBuffer>();
             var slotMasks = new Dictionary<int, AlphaMaskBuffer>();
+            var slotBackgrounds = new Dictionary<int, TexturePixelBuffer>();
+            if (mapType == TextureMapType.BaseColor)
+            {
+                foreach (var slot in atlasGrid.Slots)
+                {
+                    if (GetEffectiveBackground(slot) is { } background)
+                    {
+                        slotBackgrounds.Add(slot.Index, background.Pixels);
+                    }
+                }
+            }
+
             foreach (var slot in atlasGrid.Slots.Where(slot => slot.AssetId is not null))
             {
                 var group = ImportedAssets.FirstOrDefault(asset => string.Equals(asset.Id, slot.AssetId, StringComparison.Ordinal));
@@ -120,7 +132,7 @@ public sealed partial class MainWindowViewModel
                 }
             }
 
-            var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100, AtlasOuterPadding);
+            var atlas = atlasExporter.Compose(atlasGrid, slotImages, slotMasks, GetMapFallback(mapType), GlobalScalePercent / 100, AtlasOuterPadding, slotBackgrounds);
             var outputPath = Path.Combine(directory, $"{baseName}_{mapType}{extension}");
             stagedOutputs.Add((outputPath, stagedPath => WriteImage(atlas, stagedPath)));
         }

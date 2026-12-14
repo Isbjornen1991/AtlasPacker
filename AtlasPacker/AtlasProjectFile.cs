@@ -1,3 +1,5 @@
+using AtlasCore;
+
 namespace AtlasPacker;
 
 public sealed class AtlasProjectFile
@@ -29,6 +31,8 @@ public sealed class AtlasProjectFile
     public string ChannelMode { get; set; } = "Multiple channels";
 
     public string ExportPresetName { get; set; } = "Separate map atlases";
+
+    public string? GlobalBackgroundPath { get; set; }
 
     public CustomExportPresetProjectData? CustomExportPreset { get; set; }
 
@@ -89,6 +93,10 @@ public sealed class AtlasProjectSlot
     public int InnerPadding { get; set; }
 
     public int OuterPadding { get; set; }
+
+    public SlotBackgroundMode BackgroundMode { get; set; } = SlotBackgroundMode.Global;
+
+    public string? CustomBackgroundPath { get; set; }
 
     public List<AtlasProjectMaskLayer> MaskLayers { get; set; } = [];
 }

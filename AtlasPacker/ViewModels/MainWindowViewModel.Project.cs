@@ -37,6 +37,7 @@ public sealed partial class MainWindowViewModel
             EnginePreset = EnginePreset,
             ChannelMode = ChannelMode,
             ExportPresetName = SelectedExportPreset.Name,
+            GlobalBackgroundPath = globalBackgroundPath is null ? null : Path.GetRelativePath(projectDirectory, globalBackgroundPath),
             CustomExportPreset = SelectedExportPreset.CustomDefinition is { } customPreset
                 ? CustomExportPresetProjectData.FromPreset(customPreset)
                 : null,
@@ -60,6 +61,8 @@ public sealed partial class MainWindowViewModel
                 OffsetY = slot.OffsetY,
                 Scale = slot.Scale,
                 Padding = slot.Padding,
+                BackgroundMode = slot.BackgroundMode,
+                CustomBackgroundPath = slot.CustomBackgroundPath is null ? null : Path.GetRelativePath(projectDirectory, slot.CustomBackgroundPath),
                 MaskLayers = slot.MaskLayers.Select(layer => new AtlasProjectMaskLayer
                 {
                     Name = layer.Name,
@@ -94,6 +97,11 @@ public sealed partial class MainWindowViewModel
         ValidateProject(project);
 
         var projectDirectory = Path.GetDirectoryName(fullPath)!;
+        var stagedBackgrounds = new Dictionary<string, ImportedTextureViewModel>(StringComparer.OrdinalIgnoreCase);
+        var stagedGlobalBackgroundPath = ResolveBackgroundPath(project.GlobalBackgroundPath, projectDirectory);
+        var stagedGlobalBackground = stagedGlobalBackgroundPath is null
+            ? null
+            : LoadProjectBackground(stagedGlobalBackgroundPath, stagedBackgrounds);
         var stagedChannels = project.Version == 1
             ? TextureChannelDefinition.CreateDefaults().Select(channel => channel.Clone()).ToArray()
             : project.TextureChannels.Select(channel => new TextureChannelDefinition(channel.Id, channel.Name.Trim(), channel.Format, channel.Fallback)).ToArray();
@@ -157,6 +165,12 @@ public sealed partial class MainWindowViewModel
             stagedGrid.Slots[index].Padding = slotData.Padding >= 0
                 ? slotData.Padding
                 : Math.Clamp(slotData.InnerPadding + slotData.OuterPadding, 0, 256);
+            stagedGrid.Slots[index].BackgroundMode = slotData.BackgroundMode;
+            stagedGrid.Slots[index].CustomBackgroundPath = ResolveBackgroundPath(slotData.CustomBackgroundPath, projectDirectory);
+            if (slotData.BackgroundMode == SlotBackgroundMode.Custom && stagedGrid.Slots[index].CustomBackgroundPath is string customBackgroundPath)
+            {
+                LoadProjectBackground(customBackgroundPath, stagedBackgrounds);
+            }
             if (slotData.MaskLayers.Count > 0)
             {
                 if (slotData.AssetId is not string maskAssetId)
@@ -218,6 +232,16 @@ public sealed partial class MainWindowViewModel
         }
 
         atlasGrid = stagedGrid;
+        globalBackgroundPath = stagedGlobalBackgroundPath;
+        globalBackgroundTexture = stagedGlobalBackground;
+        backgroundTextureCache.Clear();
+        foreach (var (backgroundPath, texture) in stagedBackgrounds)
+        {
+            backgroundTextureCache.Add(backgroundPath, texture);
+        }
+        OnPropertyChanged(nameof(GlobalBackgroundPath));
+        OnPropertyChanged(nameof(GlobalBackgroundDescription));
+        OnPropertyChanged(nameof(GlobalBackgroundPreview));
         IsResolutionLocked = project.IsResolutionLocked;
         HorizontalSlots = project.HorizontalSlots;
         VerticalSlots = project.VerticalSlots;
@@ -299,6 +323,8 @@ public sealed partial class MainWindowViewModel
                 || slot.Padding is < -1 or > 256
                 || slot.InnerPadding is < 0 or > 128 || slot.OuterPadding is < 0 or > 128
                 || slot.MaskLayers is null || slot.MaskLayers.Count > 256
+                || !Enum.IsDefined(slot.BackgroundMode)
+                || slot.BackgroundMode == SlotBackgroundMode.Custom && string.IsNullOrWhiteSpace(slot.CustomBackgroundPath)
                 || slot.AssetId is null && slot.MaskLayers.Count > 0
                 || slot.MaskLayers.Any(layer => layer is null || string.IsNullOrWhiteSpace(layer.Name)
                     || layer.Strokes is null || layer.Strokes.Count > 100_000
@@ -309,6 +335,35 @@ public sealed partial class MainWindowViewModel
         {
             throw new InvalidDataException("The project settings or slot transforms are missing or outside supported limits.");
         }
+    }
+
+    private static string? ResolveBackgroundPath(string? path, string projectDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var resolvedPath = Path.IsPathRooted(path) ? path : Path.Combine(projectDirectory, path);
+        if (!File.Exists(resolvedPath))
+        {
+            throw new FileNotFoundException("A background image referenced by the project could not be found.", resolvedPath);
+        }
+
+        return Path.GetFullPath(resolvedPath);
+    }
+
+    private static ImportedTextureViewModel LoadProjectBackground(
+        string path,
+        IDictionary<string, ImportedTextureViewModel> stagedBackgrounds)
+    {
+        if (!stagedBackgrounds.TryGetValue(path, out var texture))
+        {
+            texture = ImportedTextureViewModel.Load(path);
+            stagedBackgrounds.Add(path, texture);
+        }
+
+        return texture;
     }
 
     private static readonly HashSet<string> ExportPresetsForValidation =

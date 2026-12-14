@@ -111,6 +111,75 @@ public partial class MainWindow : Window
         }
     }
 
+    private void GlobalBackgroundButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var dialog = CreateBackgroundImageDialog("Choose global Base Color background");
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.SetGlobalBackground(dialog.FileName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FormatException)
+        {
+            MessageBox.Show(this, $"Could not load the global background image: {exception.Message}", "Background image failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ClearGlobalBackgroundButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ClearGlobalBackground();
+        }
+    }
+
+    private void SlotBackgroundButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel || viewModel.SelectedSlot is not { } slot || !viewModel.IsSingleSlotSelected)
+        {
+            return;
+        }
+
+        var dialog = CreateBackgroundImageDialog($"Choose background for slot {slot.Index + 1}");
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            viewModel.SetSlotCustomBackground(slot.Index, dialog.FileName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FormatException)
+        {
+            MessageBox.Show(this, $"Could not load the slot background image: {exception.Message}", "Background image failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ClearSlotBackgroundButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel && viewModel.SelectedSlot is { } slot && viewModel.IsSingleSlotSelected)
+        {
+            viewModel.ClearSlotCustomBackground(slot.Index);
+        }
+    }
+
+    private static OpenFileDialog CreateBackgroundImageDialog(string title) => new()
+    {
+        Title = title,
+        Filter = "Image files (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.tga)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.tga|All files (*.*)|*.*",
+        CheckFileExists = true
+    };
+
     private void TextureSetSettingsMenu_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel viewModel)

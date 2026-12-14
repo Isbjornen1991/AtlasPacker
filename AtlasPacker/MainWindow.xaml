@@ -303,6 +303,11 @@
                                     <DataTemplate>
                                         <Grid x:Name="SlotRoot" Background="Transparent" AllowDrop="True" ClipToBounds="True" PreviewMouseLeftButtonDown="Slot_PreviewMouseLeftButtonDown" PreviewMouseMove="Slot_PreviewMouseMove" DragOver="Slot_DragOver" Drop="Slot_Drop">
                                             <Border x:Name="CellBorder" Background="#161D28" BorderBrush="#526176" BorderThickness="1" IsHitTestVisible="False" />
+                                            <Border IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding BackgroundPreview}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                            </Border>
                                             <Canvas Width="{Binding CellWidth}" Height="{Binding CellHeight}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True" Clip="{Binding ImageClip}">
                                                 <Image Source="{Binding Preview}" Width="{Binding ImageWidth}" Height="{Binding ImageHeight}" Canvas.Left="{Binding ImageOffsetLeft}" Canvas.Top="{Binding ImageOffsetTop}" Stretch="Fill" />
                                                 <primitives:Thumb x:Name="TransformHandle" Width="14" Height="14" Canvas.Left="{Binding TransformHandleLeft}" Canvas.Top="{Binding TransformHandleTop}" DragDelta="TransformHandle_DragDelta" Cursor="SizeNWSE" Background="#61A7FF" BorderBrush="White" BorderThickness="1" Visibility="Collapsed" />
@@ -414,6 +419,10 @@
                             </ComboBox>
                             <Button Content="Manage export presets…" Click="ExportPresetsMenu_Click" Width="220" HorizontalAlignment="Left" />
                             <Button Content="Texture Set Settings…" Click="TextureSetSettingsMenu_Click" Width="220" HorizontalAlignment="Left" />
+                            <TextBlock Text="Global Base Color background" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,2" />
+                            <TextBlock Text="{Binding GlobalBackgroundDescription}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            <Button Content="Choose global background…" Click="GlobalBackgroundButton_Click" Width="220" HorizontalAlignment="Left" />
+                            <Button Content="Clear global background" Click="ClearGlobalBackgroundButton_Click" Width="220" HorizontalAlignment="Left" />
                             <TextBlock Text="Grid columns × rows" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBox Width="58" Text="{Binding HorizontalSlots, UpdateSourceTrigger=PropertyChanged}" ToolTip="Columns" />
@@ -486,6 +495,17 @@
                                     <Button Grid.Row="1" Grid.Column="1" Content="↓" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Down" Width="38" Height="30" Padding="2" Margin="1" />
                                     <Button Grid.Row="1" Grid.Column="2" Content="→" Command="{Binding MoveSelectedSlotCommand}" CommandParameter="Right" Width="38" Height="38" Padding="2" Margin="1" />
                                 </Grid>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsSingleSlotSelected, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,12,0,0">
+                                <TextBlock Text="Base Color background" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,3" />
+                                <ComboBox SelectedValue="{Binding SelectedSlotBackgroundMode, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Tag">
+                                    <ComboBoxItem Content="Use global background" Tag="Global" />
+                                    <ComboBoxItem Content="No background" Tag="None" />
+                                    <ComboBoxItem Content="Use custom background" Tag="Custom" />
+                                </ComboBox>
+                                <TextBlock Text="{Binding SelectedSlotBackgroundDescription}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                <Button Content="Choose slot background…" Click="SlotBackgroundButton_Click" />
+                                <Button Content="Clear slot background" Click="ClearSlotBackgroundButton_Click" />
                             </StackPanel>
                             <TextBlock Text="Position within slot" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,4" />
                             <Grid>

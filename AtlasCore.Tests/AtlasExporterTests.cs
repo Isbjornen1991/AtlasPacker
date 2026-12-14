@@ -25,6 +25,32 @@ public sealed class AtlasExporterTests
     }
 
     [TestMethod]
+    public void Compose_AlphaBlendsForegroundOverSlotBackgroundAndDrawsBackgroundInEmptySlots()
+    {
+        var grid = new AtlasGrid(2, 1, 2, 1);
+        grid.TryPlace("foreground", 0);
+        var foreground = new TexturePixelBuffer(1, 1, [255, 0, 0, 128]);
+        var background = new TexturePixelBuffer(1, 1, [0, 0, 255, 255]);
+        var images = new Dictionary<int, TexturePixelBuffer> { [0] = foreground };
+        var backgrounds = new Dictionary<int, TexturePixelBuffer>
+        {
+            [0] = background,
+            [1] = new TexturePixelBuffer(1, 1, [20, 40, 60, 255])
+        };
+
+        var result = new AtlasExporter().Compose(grid, images, slotBackgrounds: backgrounds);
+
+        Assert.AreEqual((byte)128, result.Pixels[0]);
+        Assert.AreEqual((byte)0, result.Pixels[1]);
+        Assert.AreEqual((byte)127, result.Pixels[2]);
+        Assert.AreEqual((byte)255, result.Pixels[3]);
+        Assert.AreEqual((byte)20, result.Pixels[4]);
+        Assert.AreEqual((byte)40, result.Pixels[5]);
+        Assert.AreEqual((byte)60, result.Pixels[6]);
+        Assert.AreEqual((byte)255, result.Pixels[7]);
+    }
+
+    [TestMethod]
     public void Compose_ScalesImageDownProportionallyToFitCell()
     {
         var grid = new AtlasGrid(1, 1, 2, 2);

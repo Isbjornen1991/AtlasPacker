@@ -1,5 +1,12 @@
 namespace AtlasCore;
 
+public enum SlotBackgroundMode
+{
+    Global,
+    None,
+    Custom
+}
+
 public sealed class AtlasSlot
 {
     public AtlasSlot(int index)
@@ -19,6 +26,8 @@ public sealed class AtlasSlot
     private double scale = 1.0;
     private int padding;
     private List<AlphaMaskLayer> maskLayers = [];
+    private SlotBackgroundMode backgroundMode = SlotBackgroundMode.Global;
+    private string? customBackgroundPath;
 
     public string? AssetId { get; internal set; }
 
@@ -57,6 +66,26 @@ public sealed class AtlasSlot
     }
 
     public List<AlphaMaskLayer> MaskLayers => maskLayers;
+
+    public SlotBackgroundMode BackgroundMode
+    {
+        get => backgroundMode;
+        set
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value));
+            }
+
+            backgroundMode = value;
+        }
+    }
+
+    public string? CustomBackgroundPath
+    {
+        get => customBackgroundPath;
+        set => customBackgroundPath = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
 
     public bool IsOccupied => AssetId is not null;
 
