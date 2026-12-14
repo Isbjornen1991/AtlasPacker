@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:AtlasPacker"
         xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
         mc:Ignorable="d"
-        Title="AtlasPacker" Height="1000" Width="1900" MinHeight="640" MinWidth="1000"
+        Title="Atlas Packer Core" Icon="Logo/Logo.ico" Height="1000" Width="1900" MinHeight="640" MinWidth="1000"
         Background="#10151D" Foreground="#E5EAF1" WindowStartupLocation="CenterScreen" WindowState="Maximized">
     <Window.Resources>
         <SolidColorBrush x:Key="PanelBrush" Color="#171E29" />
@@ -152,17 +152,18 @@
                 <MenuItem Header="Texture Set Settings..." Click="TextureSetSettingsMenu_Click" />
                 <MenuItem Header="Options..." Click="OptionsMenu_Click" />
             </MenuItem>
-            <MenuItem Header="View" />
-            <MenuItem Header="Help" />
+            <MenuItem Header="Help">
+                <MenuItem Header="About Atlas Packer Core..." Click="AboutMenu_Click" />
+            </MenuItem>
         </Menu>
         <DockPanel Grid.Row="1" Margin="0,0,0,18">
-            <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="ATLASPACKER" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Texture atlas workspace" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,3,0,0" />
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <Image Source="Logo/Logo.png" Width="48" Height="48" Stretch="Uniform" Margin="0,0,12,0" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Atlas Packer Core" FontSize="22" FontWeight="Bold" />
+                    <TextBlock Text="Texture atlas workspace" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,3,0,0" />
+                </StackPanel>
             </StackPanel>
-            <Border DockPanel.Dock="Right" Background="#302A1C" BorderBrush="#68552B" BorderThickness="1" CornerRadius="12" Padding="10,5" VerticalAlignment="Center">
-                <TextBlock Text="EARLY PROTOTYPE" Foreground="#F3C96A" FontSize="10" FontWeight="SemiBold" />
-            </Border>
         </DockPanel>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>

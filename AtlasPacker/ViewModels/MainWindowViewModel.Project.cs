@@ -93,7 +93,7 @@ public sealed partial class MainWindowViewModel
 
         var fullPath = Path.GetFullPath(filePath);
         var project = JsonSerializer.Deserialize<AtlasProjectFile>(File.ReadAllText(fullPath))
-            ?? throw new InvalidDataException("The selected file does not contain a valid AtlasPacker project.");
+            ?? throw new InvalidDataException("The selected file does not contain a valid Atlas Packer Core project.");
         ValidateProject(project);
 
         var projectDirectory = Path.GetDirectoryName(fullPath)!;

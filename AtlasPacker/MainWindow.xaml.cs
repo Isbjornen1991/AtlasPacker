@@ -35,8 +35,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Open AtlasPacker project",
-            Filter = "AtlasPacker project (*.atlaspack)|*.atlaspack|All files (*.*)|*.*",
+            Title = "Open Atlas Packer Core project",
+            Filter = "Atlas Packer Core project (*.atlaspack)|*.atlaspack|All files (*.*)|*.*",
             DefaultExt = ".atlaspack",
             CheckFileExists = true
         };
@@ -65,8 +65,8 @@ public partial class MainWindow : Window
 
         var dialog = new SaveFileDialog
         {
-            Title = "Save AtlasPacker project",
-            Filter = "AtlasPacker project (*.atlaspack)|*.atlaspack",
+            Title = "Save Atlas Packer Core project",
+            Filter = "Atlas Packer Core project (*.atlaspack)|*.atlaspack",
             DefaultExt = ".atlaspack",
             AddExtension = true,
             OverwritePrompt = true,
@@ -233,6 +233,11 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(this, $"Could not load application options; using the default undo limit of {maximumUndoSteps}: {exception.Message}", "Options load failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private void AboutMenu_Click(object sender, RoutedEventArgs e)
+    {
+        new AboutWindow { Owner = this }.ShowDialog();
     }
 
     private void ExitMenu_Click(object sender, RoutedEventArgs e)
@@ -638,16 +643,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (FindVisualAncestor<Image>(originalSource) is { Source: not null })
-        {
-            var extend = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-            viewModel.SelectSlots([slot.Index], extend);
-        }
-        else
-        {
-            viewModel.SelectProjectSettings();
-        }
-
+        var extend = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        viewModel.SelectSlots([slot.Index], extend);
         e.Handled = true;
     }
 
